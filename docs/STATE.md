@@ -4,9 +4,9 @@
 
 ## 项目
 
-Windows 截图标注工具：截取屏幕画面、框选区域、标注后保存或复制。第一版范围和捕获/绘制方案尚未拍板，见下方「未决问题」。
+Windows 截图标注工具：截取屏幕画面、框选区域、标注后保存或复制。方案已拍板（见 `DECISIONS.md`），验收基线见下方「里程碑」。
 
-- 仓库：本地已 `git init`（分支 `main`），尚未 commit / push，GitHub 地址待补
+- 仓库：https://github.com/CoRadll/shotmark （基线提交 `5d10ee7` 已推送，CI 通过）
 - 本地路径：`apps/shotmark/`（在 personal-project 工作区内）
 
 ## 技术栈
@@ -16,7 +16,7 @@ Windows 截图标注工具：截取屏幕画面、框选区域、标注后保存
 | 语言 | C++20 |
 | 编译器 | MSVC 19.34（VS 2022，装在 `D:\Visual studio`） |
 | 构建 | CMake 4.2 + Ninja（VS 自带） |
-| 依赖 | Catch2 3.16.1 amalgamated，vendor 在 `external/`；其余待定 |
+| 依赖 | Catch2 3.16.1 amalgamated，vendor 在 `external/`；其余无（GDI/D2D/WIC 等是系统组件） |
 | 平台 | 仅 Windows |
 
 ## 目录结构
@@ -50,7 +50,7 @@ build.bat clean     清空 build 目录重新构建
 
 ## 里程碑
 
-- **M0 工程基线** ✅ 从模板复制并改名，`build.bat test` 通过（1 个占位用例）
+- **M0 工程基线** ✅ 从模板复制并改名，`build.bat test` 通过；基线提交 `5d10ee7` 已推送，CI 通过
 
 ### M1 截图闭环（正式）
 
@@ -72,14 +72,13 @@ V1、V2 先做；V3、V4 随后。
 
 | 模块 | 位置 | 状态 |
 |---|---|---|
-| version（占位） | core | 模板自带的占位，验证构建链路；有真实模块后删除 |
+| hotkey | core | `parseHotkey` 完成（用户实现；空白从宽删除所有空白、整体转大写、最多 2 修饰键 + 1 主键、主键 A–Z/0–9/F1–F12）。`tests/test_hotkey.cpp` 已补 6 个用例、50 条断言全绿。`formatHotkey` 仍未实现。非法单字符分支已显式 `return std::nullopt;`（注释如实记录了若不 return 会出现的回绕路径，并非有意设计） |
 
 ## 下一步
 
-- 按验收基线走：先做 **V1 热键唤起空窗口**，再做 **V2 抓屏 + ESC 退出**，再到 V3/V4
-- 动手前先和用户定这一阶段的代码分工（用户：练习项目，实现为主的部分想自己写）
-- 开工第一步：删 `version` 占位（`src/core/version.cpp`、`tests/test_version.cpp`、`include/shotmark/core/version.hpp`、CMakeLists 引用），加入第一批真实模块
-- 首次 `git commit` + `git push` 由用户执行，推上去后看一次 CI 是否通过
+- 用户实现 `formatHotkey`（规范顺序 `Ctrl`、`Shift`、`Alt`、`Win` 后接主键大写；`parseHotkey(formatHotkey(hk)) == hk`），补往返测试；把 `parseHotkey` 里残留的 `// TODO` 注释顺手清掉
+- 之后 agent 做 V1 平台侧：singleInstance、config、autostart、window、app、main.cpp 接线（GDI/D2D 属于 V2，不在 V1）
+- 改动尚未提交，commit / push 由用户执行
 
 ## 工作约定
 
