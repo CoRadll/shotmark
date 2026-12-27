@@ -1,4 +1,8 @@
+#include <windows.h>
+
+#include "shotmark/platform/win32/app.hpp"
+
 int main()
 {
-	return 0;
+	return shotmark::platform::win32::runApp(GetModuleHandleW(nullptr));
 }

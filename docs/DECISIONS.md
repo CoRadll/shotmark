@@ -14,6 +14,12 @@ C++20、MSVC（VS 2022）、CMake + Ninja、三段结构（`shotmark_core` 静�
 
 理由：工作区统一约定，clone 后可离线构建，测试和主程序链接同一份 core。代价：本机 `build.bat` 写死 `D:\Visual studio` 的 vcvars 路径，换机器要改。
 
+### B2. 链接成 GUI 子系统，不弹控制台
+
+主程序链接选项 `/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup`（入口仍写 `main()`）；编译定义加 `UNICODE _UNICODE NOMINMAX WINVER=0x0A00 _WIN32_WINNT=0x0A00`；V1 链接 `user32 gdi32`。
+
+理由：无托盘后台常驻，双击启动不能弹一个控制台窗口挂在后台；Win10 声明是为了 `SetProcessDpiAwarenessContext` 和 Per-Monitor V2 宏。代价：没有控制台输出，调试日志要另想（和 clipvault B5 同理）。
+
 ## 架构
 
 ### A1. 抓屏用 GDI BitBlt

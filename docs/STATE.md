@@ -58,7 +58,7 @@ build.bat clean     清空 build 目录重新构建
 
 **验收基线（用户定，按顺序逐条验收，真实桌面由用户手动看）**：
 
-- **V1 热键唤起空窗口**：常驻进程注册热键，按下弹出一个空白窗口，什么都不执行。验证链路：单实例、消息循环、热键、窗口创建与显示。
+- **V1 热键唤起空窗口**：常驻进程注册热键，按下弹出一个空白窗口，什么都不执行。关掉空窗口（X / Alt+F4）只隐藏，进程留在后台，再按热键能再次弹出；第二个实例直接退出；退出靠任务管理器结束 `shotmark.exe`。验证链路：单实例、消息循环、热键、窗口创建与显示。本轮 config 用写死默认值的临时实现（不读 ini），不做轮询/自启同步。
 - **V2 抓屏 + ESC 退出**：热键唤起 GDI 抓屏，Direct2D 覆盖层显示冻结画面，什么都不能做（不响应框选/无工具条），按 ESC 退出覆盖层回后台。
 - **V3 框选交互**：全屏变暗（U2）、拖选后选区恢复原亮度 + 边框 + 尺寸提示；ESC 取消。
 - **V4 工具条 + 输出**：框选松开后出现浮动工具条（复制 / 保存；给标注按钮留位置），复制到剪贴板、保存对话框存 PNG，动作后覆盖层消失。
@@ -72,12 +72,18 @@ V1、V2 先做；V3、V4 随后。
 
 | 模块 | 位置 | 状态 |
 |---|---|---|
-| hotkey | core | `parseHotkey` 完成（用户实现；空白从宽删除所有空白、整体转大写、最多 2 修饰键 + 1 主键、主键 A–Z/0–9/F1–F12）。`tests/test_hotkey.cpp` 已补 6 个用例、50 条断言全绿。`formatHotkey` 仍未实现。非法单字符分支已显式 `return std::nullopt;`（注释如实记录了若不 return 会出现的回绕路径，并非有意设计） |
+| hotkey | core | 完成（用户实现）：`parseHotkey`（空白从宽删除所有空白、整体转大写、最多 2 修饰键 + 1 主键、主键 A–Z/0–9/F1–F12）与 `formatHotkey`（`Ctrl`、`Shift`、`Alt`、`Win` 固定顺序 + 主键大写，非法 vk 返回空串）。`tests/test_hotkey.cpp` 10 个用例、94 条断言全绿，含格式、固定顺序、非法 vk、往返测试 |
+| singleInstance | platform/win32 | 完成：`Global\Shotmark.SingleInstance` 命名互斥体，第二个实例直接退出（R6） |
+| config | platform/win32 | **临时 stub**：`loadConfig()` 无条件返回默认 `Config{}`（`hotkey = "Ctrl+Alt+G"`、`autostart = true`），不读文件、不建目录；接口保持不变，之后只替换内部实现 |
+| window | platform/win32 | 完成（V1）：普通可关闭空窗口 `Shotmark`，初始隐藏；`WM_CLOSE` 只 `SW_HIDE` 不销毁 |
+| app | platform/win32 | 完成（V1）：DPI 感知（U6）→ 单实例 → 建窗 → `loadConfig → parseHotkey → RegisterHotKey` → 消息循环；`WM_HOTKEY` 显示并置前；`WM_DESTROY` 注销热键并退出；热键注册失败静默（D1） |
+| autostart | platform/win32 | 未开始（本轮按约定不调用、不写注册表） |
+| 热键轮询热重载 | platform/win32 | 未开始（本轮不挂 `SetTimer`，等真实 config 一起做） |
 
 ## 下一步
 
-- 用户实现 `formatHotkey`（规范顺序 `Ctrl`、`Shift`、`Alt`、`Win` 后接主键大写；`parseHotkey(formatHotkey(hk)) == hk`），补往返测试；把 `parseHotkey` 里残留的 `// TODO` 注释顺手清掉
-- 之后 agent 做 V1 平台侧：singleInstance、config、autostart、window、app、main.cpp 接线（GDI/D2D 属于 V2，不在 V1）
+- 用户在真实桌面验收 V1：启动 `build\debug\shotmark.exe` → 没有窗口/控制台，后台常驻 → 按 `Ctrl+Alt+G` 弹出空窗口 `Shotmark` → 点 X / Alt+F4 关掉 → 再按热键仍能弹出 → 再次启动 exe 第二个实例直接退出 → 任务管理器结束 `shotmark.exe` 退出
+- V1 通过后做完整 `config`（`%LOCALAPPDATA%\Shotmark\config.ini`、缺文件生成默认、`hotkey`/`autostart` 读取）+ 每秒轮询热重载 + `autostart` 的 Run 键同步
 - 改动尚未提交，commit / push 由用户执行
 
 ## 工作约定

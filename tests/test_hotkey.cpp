@@ -95,3 +95,55 @@ TEST_CASE("parseHotkey: 拒绝结构非法输入", "[hotkey]")
 	REQUIRE(!parseHotkey("Ctrl+Alt+G+").has_value());
 	REQUIRE(!parseHotkey("Ctrl+Shift+Alt+G").has_value());  // 最多 3 个键
 }
+
+TEST_CASE("formatHotkey: 规范格式与固定顺序", "[hotkey]")
+{
+	using namespace shotmark::core;
+	REQUIRE(formatHotkey(expectedHotkey(kModCtrl | kModAlt, 'G')) == "Ctrl+Alt+G");
+	REQUIRE(formatHotkey(expectedHotkey(kModShift, 0x74)) == "Shift+F5");
+	REQUIRE(formatHotkey(expectedHotkey(kModWin | kModAlt, 'G')) == "Alt+Win+G");
+	REQUIRE(formatHotkey(expectedHotkey(kModWin | kModCtrl, 'G')) == "Ctrl+Win+G");
+	REQUIRE(formatHotkey(expectedHotkey(kModAlt | kModShift, '0')) == "Shift+Alt+0");
+}
+
+TEST_CASE("formatHotkey: 主键输出", "[hotkey]")
+{
+	using namespace shotmark::core;
+	REQUIRE(formatHotkey(expectedHotkey(kModCtrl, 'A')) == "Ctrl+A");
+	REQUIRE(formatHotkey(expectedHotkey(kModCtrl, 'Z')) == "Ctrl+Z");
+	REQUIRE(formatHotkey(expectedHotkey(kModCtrl, '0')) == "Ctrl+0");
+	REQUIRE(formatHotkey(expectedHotkey(kModCtrl, '9')) == "Ctrl+9");
+	REQUIRE(formatHotkey(expectedHotkey(kModCtrl, 0x70)) == "Ctrl+F1");
+	REQUIRE(formatHotkey(expectedHotkey(kModCtrl, 0x78)) == "Ctrl+F9");
+	REQUIRE(formatHotkey(expectedHotkey(kModCtrl, 0x79)) == "Ctrl+F10");
+	REQUIRE(formatHotkey(expectedHotkey(kModCtrl, 0x7B)) == "Ctrl+F12");
+}
+
+TEST_CASE("formatHotkey: 非法结构返回空串", "[hotkey]")
+{
+	using namespace shotmark::core;
+	REQUIRE(formatHotkey(expectedHotkey(kModCtrl, 0x20)).empty());   // 空格不是合法主键
+	REQUIRE(formatHotkey(expectedHotkey(kModCtrl, 'a')).empty());   // 小写不是 VK 码
+	REQUIRE(formatHotkey(expectedHotkey(kModCtrl, 0x7C)).empty());  // 超出 F12
+	REQUIRE(formatHotkey(expectedHotkey(kModCtrl, 0xFF)).empty());
+	REQUIRE(formatHotkey(expectedHotkey(kModCtrl, 0)).empty());
+	REQUIRE(formatHotkey(expectedHotkey(0x10u, 'G')).empty());      // 未知修饰键位
+	REQUIRE(formatHotkey(expectedHotkey(kModCtrl | 0x10u, 'G')).empty());
+}
+
+TEST_CASE("formatHotkey: 与 parseHotkey 往返一致", "[hotkey]")
+{
+	using namespace shotmark::core;
+	const std::string_view samples[] = {
+		"Ctrl+G", "Ctrl+Alt+G", "Shift+F1", "Alt+Win+F12", "Win+0",
+		"Ctrl+Shift+9", "Ctrl+Alt+Z", "Ctrl+F10",
+	};
+	for (std::string_view text : samples) {
+		const auto parsed = parseHotkey(text);
+		REQUIRE(parsed.has_value());
+		if (parsed.has_value()) {
+			REQUIRE(formatHotkey(*parsed) == text);
+			REQUIRE(parseHotkey(formatHotkey(*parsed)) == parsed);
+		}
+	}
+}

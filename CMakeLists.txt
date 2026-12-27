@@ -21,15 +21,27 @@ if (MSVC)
 endif()
 
 # ---------- 主程序 ----------
-add_executable(shotmark src/main.cpp)
-target_link_libraries(shotmark PRIVATE shotmark_core)
+add_executable(shotmark
+	src/main.cpp
+	src/platform/win32/app.cpp
+	src/platform/win32/config.cpp
+	src/platform/win32/singleInstance.cpp
+	src/platform/win32/window.cpp)
+
+target_link_libraries(shotmark PRIVATE shotmark_core user32 gdi32)
 
 if (WIN32)
-	target_compile_definitions(shotmark PRIVATE UNICODE _UNICODE NOMINMAX)
+	# UNICODE/_UNICODE：宽字符 Win32 API；NOMINMAX：避免 windows.h 的 min/max 宏；
+	# WINVER/_WIN32_WINNT：SetProcessDpiAwarenessContext 与 Per-Monitor V2 宏需要 Win10 声明。
+	target_compile_definitions(shotmark PRIVATE
+		UNICODE _UNICODE NOMINMAX
+		WINVER=0x0A00 _WIN32_WINNT=0x0A00)
 endif()
 
 if (MSVC)
 	target_compile_options(shotmark PRIVATE ${SHOTMARK_WARN_FLAGS})
+	# GUI 子系统：双击启动不弹控制台；入口仍是 main（需要 /ENTRY:mainCRTStartup）。
+	target_link_options(shotmark PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup)
 endif()
 
 # ---------- 测试 ----------

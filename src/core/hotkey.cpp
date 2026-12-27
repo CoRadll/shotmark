@@ -1,7 +1,7 @@
 #include "shotmark/core/hotkey.hpp"
 
 #include <cctype>
-
+#include <string>
 namespace shotmark::core 
 {
 // TODO: parseHotkey / formatHotkey 由你实现。
@@ -103,5 +103,46 @@ namespace shotmark::core
             segmentIndex = segmentIndex + 1;
             begin = pos + 1;
         }
+    }
+
+    std::string formatHotkey(const Hotkey& hotkey)
+    {
+        unsigned kMod = hotkey.modifiers;
+        unsigned vk = hotkey.vk;
+        std::string str = "";
+        while(kMod != 0)
+        {
+            if((kMod & kModCtrl) != 0)
+            {
+                str = str + "Ctrl";
+                kMod = kMod ^ kModCtrl;
+            }
+            else if((kMod & kModShift) != 0)
+            {
+                str = str + "Shift";
+                kMod = kMod ^ kModShift;
+            }
+            else if((kMod & kModAlt) != 0)
+            {
+                str = str + "Alt";
+                kMod = kMod ^ kModAlt;
+            }
+            else if((kMod & kModWin) != 0)
+            {
+                str = str + "Win";
+                kMod = kMod ^ kModWin;
+            }
+            else
+                return "";
+            str = str + "+";
+        }
+
+        if(vk >= 0x70 && vk <= 0x7B)
+            str = str + "F" + std::to_string(hotkey.vk - 0x70 + 1);
+        else if((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9'))
+            str = str + static_cast<char>(hotkey.vk);
+        else
+            return "";
+        return str;
     }
 }  // namespace shotmark::core
