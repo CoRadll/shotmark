@@ -17,16 +17,19 @@ ATOM registerWindowClass(HINSTANCE instance, WNDPROC wndProc)
 	wc.hInstance = instance;
 	wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
 	wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-	wc.hbrBackground = static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH));
+	wc.hbrBackground = nullptr;  // 覆盖层由 Direct2D 绘制，不要系统擦背景
 	wc.lpszClassName = kClassName;
 	return RegisterClassExW(&wc);
 }
 
 HWND createMainWindow(HINSTANCE instance)
 {
-	// 不带 WS_VISIBLE：初始隐藏，等热键触发再显示。
-	return CreateWindowExW(0, kClassName, kWindowTitle, WS_OVERLAPPEDWINDOW,
-		CW_USEDEFAULT, CW_USEDEFAULT, 480, 320, nullptr, nullptr, instance, nullptr);
+	// 无边框全屏覆盖层（主屏物理像素，DPI 感知后 GetSystemMetrics 即物理尺寸）；
+	// 置顶、不进任务栏/Alt+Tab；不带 WS_VISIBLE：初始隐藏，等热键触发再显示。
+	const int width = GetSystemMetrics(SM_CXSCREEN);
+	const int height = GetSystemMetrics(SM_CYSCREEN);
+	return CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, kClassName, kWindowTitle, WS_POPUP,
+		0, 0, width, height, nullptr, nullptr, instance, nullptr);
 }
 
 }  // namespace shotmark::platform::win32

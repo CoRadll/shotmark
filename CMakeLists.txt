@@ -26,6 +26,8 @@ add_executable(shotmark
 	src/platform/win32/app.cpp
 	src/platform/win32/autostart.cpp
 	src/platform/win32/config.cpp
+	src/platform/win32/overlay.cpp
+	src/platform/win32/screenCapture.cpp
 	src/platform/win32/singleInstance.cpp
 	src/platform/win32/window.cpp)
 
@@ -33,7 +35,9 @@ target_link_libraries(shotmark PRIVATE
 	shotmark_core
 	user32 gdi32
 	shell32 ole32    # config: SHGetKnownFolderPath / CoTaskMemFree
-	advapi32)        # autostart: HKCU Run 注册表读写
+	advapi32         # autostart: HKCU Run 注册表读写
+	d2d1             # V2: Direct2D 覆盖层绘制
+	d3d11 dxgi)      # V2: DXGI Desktop Duplication 抓屏（GDI 作回退）
 
 if (WIN32)
 	# UNICODE/_UNICODE：宽字符 Win32 API；NOMINMAX：避免 windows.h 的 min/max 宏；

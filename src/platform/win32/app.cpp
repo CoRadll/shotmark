@@ -1,6 +1,7 @@
 #include "shotmark/platform/win32/app.hpp"
 
 #include <windows.h>
+#include <objbase.h>
 
 #include <cctype>
 #include <optional>
@@ -9,6 +10,7 @@
 #include "shotmark/core/hotkey.hpp"
 #include "shotmark/platform/win32/autostart.hpp"
 #include "shotmark/platform/win32/config.hpp"
+#include "shotmark/platform/win32/overlay.hpp"
 #include "shotmark/platform/win32/singleInstance.hpp"
 #include "shotmark/platform/win32/window.hpp"
 
@@ -20,8 +22,24 @@ constexpr UINT_PTR kConfigTimerId = 1;
 constexpr UINT kConfigPollIntervalMs = 1000;
 
 HWND g_hwnd = nullptr;
+Overlay g_overlay;
 std::optional<core::Hotkey> g_currentHotkey;  // 当前已采纳的热键（解析后的值）
 bool g_autostart = true;
+
+// Direct2D 需要 COM 初始化；进入 runApp 时初始化，离开时自动反初始化。
+struct ComGuard {
+	ComGuard()
+	{
+		initialized_ = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
+	}
+	~ComGuard()
+	{
+		if (initialized_) {
+			CoUninitialize();
+		}
+	}
+	bool initialized_ = false;
+};
 
 // core 的修饰键位标志 → Win32 MOD_* 常量。
 UINT toWinModifiers(unsigned modifiers)
@@ -98,9 +116,18 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
 	switch (message) {
 	case WM_HOTKEY:
-		if (wParam == kHotkeyId) {
-			ShowWindow(hwnd, SW_SHOW);
-			SetForegroundWindow(hwnd);
+		// V2：热键 → 抓屏冻结 → 显示覆盖层（整体变暗）；已显示时再按热键不做额外处理。
+		if (wParam == kHotkeyId && !IsWindowVisible(hwnd)) {
+			if (g_overlay.capture(hwnd)) {
+				ShowWindow(hwnd, SW_SHOW);
+				// 全屏游戏激活期间系统可能把已有的 topmost 窗口降级；显示时重新置顶并抬到最上层。
+				SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+				BringWindowToTop(hwnd);
+				SetForegroundWindow(hwnd);
+				SetFocus(hwnd);
+				InvalidateRect(hwnd, nullptr, FALSE);
+				UpdateWindow(hwnd);
+			}
 		}
 		return 0;
 	case WM_TIMER:
@@ -109,11 +136,30 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 			return 0;
 		}
 		return DefWindowProcW(hwnd, message, wParam, lParam);
+	case WM_ERASEBKGND:
+		return 1;  // 覆盖层内容由 Direct2D 绘制，不让系统擦背景
+	case WM_PAINT:
+	{
+		PAINTSTRUCT ps{};
+		BeginPaint(hwnd, &ps);
+		g_overlay.paint();
+		EndPaint(hwnd, &ps);
+		return 0;
+	}
+	case WM_KEYDOWN:
+		if (wParam == VK_ESCAPE) {
+			g_overlay.clear();
+			ShowWindow(hwnd, SW_HIDE);
+			return 0;
+		}
+		return DefWindowProcW(hwnd, message, wParam, lParam);
 	case WM_CLOSE:
-		// V1 空窗口：点 X / Alt+F4 只隐藏，不销毁，进程继续在后台等热键。
+		// 无边框覆盖层没有关闭按钮；Alt+F4 等仍走这里：释放这次抓屏并隐藏回后台。
+		g_overlay.clear();
 		ShowWindow(hwnd, SW_HIDE);
 		return 0;
 	case WM_DESTROY:
+		g_overlay.clear();
 		UnregisterHotKey(hwnd, kHotkeyId);
 		KillTimer(hwnd, kConfigTimerId);
 		PostQuitMessage(0);
@@ -135,6 +181,9 @@ int runApp(HINSTANCE instance)
 	if (!singleInstance.acquired()) {
 		return 0;
 	}
+
+	// Direct2D 需要 COM（MTA/STA 均可；单线程 GUI 用 STA）。
+	ComGuard comGuard;
 
 	if (registerWindowClass(instance, wndProc) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
 		return 1;
