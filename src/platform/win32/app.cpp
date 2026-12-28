@@ -2,9 +2,12 @@
 
 #include <windows.h>
 
+#include <cctype>
 #include <optional>
+#include <string>
 
 #include "shotmark/core/hotkey.hpp"
+#include "shotmark/platform/win32/autostart.hpp"
 #include "shotmark/platform/win32/config.hpp"
 #include "shotmark/platform/win32/singleInstance.hpp"
 #include "shotmark/platform/win32/window.hpp"
@@ -13,9 +16,12 @@ namespace shotmark::platform::win32 {
 namespace {
 
 constexpr UINT kHotkeyId = 1;
+constexpr UINT_PTR kConfigTimerId = 1;
+constexpr UINT kConfigPollIntervalMs = 1000;
 
 HWND g_hwnd = nullptr;
-bool g_hotkeyRegistered = false;
+std::optional<core::Hotkey> g_currentHotkey;  // 当前已采纳的热键（解析后的值）
+bool g_autostart = true;
 
 // core 的修饰键位标志 → Win32 MOD_* 常量。
 UINT toWinModifiers(unsigned modifiers)
@@ -36,6 +42,58 @@ UINT toWinModifiers(unsigned modifiers)
 	return result;
 }
 
+// 覆盖式切换（D1）：先注销旧热键，再尝试注册新热键；无论成败都记下新值，静默处理。
+void applyHotkey(const core::Hotkey& hotkey)
+{
+	UnregisterHotKey(g_hwnd, kHotkeyId);
+	RegisterHotKey(g_hwnd, kHotkeyId, toWinModifiers(hotkey.modifiers), hotkey.vk);
+	g_currentHotkey = hotkey;
+}
+
+// 解析配置里的热键字符串；非法值回退默认热键，并把文件里的非法值写回默认。
+core::Hotkey resolveHotkey(const std::string& text)
+{
+	std::optional<core::Hotkey> parsed = core::parseHotkey(text);
+	if (!parsed.has_value()) {
+		writeHotkey(kDefaultHotkey);
+		parsed = core::parseHotkey(kDefaultHotkey);
+	}
+	return *parsed;
+}
+
+// autostart 只有（不区分大小写的）false 表示关闭，其余一律 true；
+// 非规范写法（如 TRUE / yes / 拼错）写回规范文本 true/false。
+bool resolveAutostart(const std::string& raw)
+{
+	std::string lower = raw;
+	for (char& c : lower) {
+		c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+	}
+	const bool enabled = (lower != "false");
+	const char* canonical = enabled ? "true" : "false";
+	if (raw != canonical) {
+		writeAutostart(canonical);
+	}
+	return enabled;
+}
+
+// 每秒轮询：读配置 → 热键（非法回退默认、变化才覆盖式切换）→ autostart 变化才同步 Run 键。
+void refreshConfig()
+{
+	const Config config = loadConfig();
+
+	const core::Hotkey hotkey = resolveHotkey(config.hotkey);
+	if (!g_currentHotkey.has_value() || !(*g_currentHotkey == hotkey)) {
+		applyHotkey(hotkey);
+	}
+
+	const bool autostart = resolveAutostart(config.autostart);
+	if (autostart != g_autostart) {
+		syncAutostart(autostart);
+		g_autostart = autostart;
+	}
+}
+
 LRESULT CALLBACK wndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
 	switch (message) {
@@ -45,15 +103,19 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 			SetForegroundWindow(hwnd);
 		}
 		return 0;
+	case WM_TIMER:
+		if (wParam == kConfigTimerId) {
+			refreshConfig();
+			return 0;
+		}
+		return DefWindowProcW(hwnd, message, wParam, lParam);
 	case WM_CLOSE:
 		// V1 空窗口：点 X / Alt+F4 只隐藏，不销毁，进程继续在后台等热键。
 		ShowWindow(hwnd, SW_HIDE);
 		return 0;
 	case WM_DESTROY:
-		if (g_hotkeyRegistered) {
-			UnregisterHotKey(hwnd, kHotkeyId);
-			g_hotkeyRegistered = false;
-		}
+		UnregisterHotKey(hwnd, kHotkeyId);
+		KillTimer(hwnd, kConfigTimerId);
 		PostQuitMessage(0);
 		return 0;
 	default:
@@ -82,17 +144,13 @@ int runApp(HINSTANCE instance)
 		return 1;
 	}
 
-	// 配置（当前是写死默认值的临时实现）→ 热键解析 → 注册。
-	// 注册失败静默处理（D1），程序继续跑，用户自己会发现热键没反应。
+	// 启动：读配置 → 热键解析（非法回退默认并写回）→ 注册 → autostart 解释并同步 Run 键。
 	const Config config = loadConfig();
-	std::optional<core::Hotkey> hotkey = core::parseHotkey(config.hotkey);
-	if (!hotkey.has_value()) {
-		hotkey = core::parseHotkey("Ctrl+Alt+G");
-	}
-	if (!hotkey.has_value()) {
-		return 1;
-	}
-	g_hotkeyRegistered = RegisterHotKey(g_hwnd, kHotkeyId, toWinModifiers(hotkey->modifiers), hotkey->vk) != FALSE;
+	applyHotkey(resolveHotkey(config.hotkey));
+	g_autostart = resolveAutostart(config.autostart);
+	syncAutostart(g_autostart);
+
+	SetTimer(g_hwnd, kConfigTimerId, kConfigPollIntervalMs, nullptr);
 
 	MSG msg{};
 	while (GetMessageW(&msg, nullptr, 0, 0) > 0) {

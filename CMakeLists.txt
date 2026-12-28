@@ -24,11 +24,16 @@ endif()
 add_executable(shotmark
 	src/main.cpp
 	src/platform/win32/app.cpp
+	src/platform/win32/autostart.cpp
 	src/platform/win32/config.cpp
 	src/platform/win32/singleInstance.cpp
 	src/platform/win32/window.cpp)
 
-target_link_libraries(shotmark PRIVATE shotmark_core user32 gdi32)
+target_link_libraries(shotmark PRIVATE
+	shotmark_core
+	user32 gdi32
+	shell32 ole32    # config: SHGetKnownFolderPath / CoTaskMemFree
+	advapi32)        # autostart: HKCU Run 注册表读写
 
 if (WIN32)
 	# UNICODE/_UNICODE：宽字符 Win32 API；NOMINMAX：避免 windows.h 的 min/max 宏；
