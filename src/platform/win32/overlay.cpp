@@ -2,12 +2,53 @@
 
 #include <d2d1.h>
 #include <d2d1helper.h>
+#include <dwrite.h>
+
+#include <cwchar>
 
 namespace shotmark::platform::win32 {
 namespace {
 
-// 全体变暗的半透明黑遮罩的透明度（U2）。
-constexpr float kDimOpacity = 0.45f;
+// ---- 视觉与命中参数集中在这里，方便随时微调 ----
+constexpr float kDimOpacity = 0.45f;        // 选区外遮罩透明度（U2）
+constexpr float kBorderWidth = 1.0f;        // 选区边框线宽
+constexpr int kHandleHitTolerance = 6;      // 边/角命中容差（两侧各延伸的像素）
+constexpr float kHandleSize = 7.0f;         // 8 个手柄方块的视觉边长
+constexpr float kHandleOutlineWidth = 1.0f;
+constexpr float kHintFontSize = 14.0f;
+constexpr float kHintPaddingX = 6.0f;
+constexpr float kHintPaddingY = 3.0f;
+constexpr float kHintGap = 4.0f;
+constexpr float kHintCornerRadius = 4.0f;
+
+const D2D1_COLOR_F kBorderColor = D2D1::ColorF(0x2F9BFF);
+const D2D1_COLOR_F kHandleFillColor = D2D1::ColorF(0xFFFFFF);
+const D2D1_COLOR_F kHintBackgroundColor = D2D1::ColorF(0x000000, 0.78f);
+const D2D1_COLOR_F kHintTextColor = D2D1::ColorF(0xFFFFFF);
+const D2D1_COLOR_F kHintSettledBackgroundColor = D2D1::ColorF(0xFFFFFF);
+const D2D1_COLOR_F kHintSettledTextColor = D2D1::ColorF(0x000000);
+
+HCURSOR cursorForTarget(core::HitTarget target)
+{
+	switch (target) {
+	case core::HitTarget::Top:
+	case core::HitTarget::Bottom:
+		return LoadCursorW(nullptr, IDC_SIZENS);
+	case core::HitTarget::Left:
+	case core::HitTarget::Right:
+		return LoadCursorW(nullptr, IDC_SIZEWE);
+	case core::HitTarget::TopLeft:
+	case core::HitTarget::BottomRight:
+		return LoadCursorW(nullptr, IDC_SIZENWSE);
+	case core::HitTarget::TopRight:
+	case core::HitTarget::BottomLeft:
+		return LoadCursorW(nullptr, IDC_SIZENESW);
+	case core::HitTarget::Inside:
+		return LoadCursorW(nullptr, IDC_SIZEALL);
+	default:
+		return LoadCursorW(nullptr, IDC_CROSS);
+	}
+}
 
 }  // namespace
 
@@ -15,6 +56,14 @@ Overlay::~Overlay()
 {
 	releaseBitmap();
 	releaseRenderTarget();
+	if (textFormat_ != nullptr) {
+		textFormat_->Release();
+		textFormat_ = nullptr;
+	}
+	if (writeFactory_ != nullptr) {
+		writeFactory_->Release();
+		writeFactory_ = nullptr;
+	}
 	if (factory_ != nullptr) {
 		factory_->Release();
 		factory_ = nullptr;
@@ -24,6 +73,7 @@ Overlay::~Overlay()
 bool Overlay::capture(HWND hwnd)
 {
 	hwnd_ = hwnd;
+	resetInteraction();
 	releaseBitmap();
 	capture_.release();
 
@@ -40,6 +90,118 @@ void Overlay::clear()
 {
 	releaseBitmap();
 	capture_.release();
+	resetInteraction();
+}
+
+void Overlay::resetInteraction()
+{
+	mode_ = DragMode::None;
+	hasSelection_ = false;
+	selection_ = {};
+	dragStart_ = {};
+	dragOrigin_ = {};
+	handle_ = core::HitTarget::None;
+}
+
+void Overlay::updateSelection(core::Point p)
+{
+	if (!capture_.valid()) {
+		return;
+	}
+	const int screenWidth = capture_.width();
+	const int screenHeight = capture_.height();
+	switch (mode_) {
+	case DragMode::Selecting: {
+		const core::Rect r = core::clampRect(core::normalizeRect(dragStart_, p), screenWidth, screenHeight);
+		selection_ = r;
+		hasSelection_ = core::isValidSelection(r);
+		break;
+	}
+	case DragMode::Moving: {
+		const int dx = p.x - dragStart_.x;
+		const int dy = p.y - dragStart_.y;
+		selection_ = core::moveSelection(dragOrigin_, dx, dy, screenWidth, screenHeight);
+		hasSelection_ = true;
+		break;
+	}
+	case DragMode::Resizing:
+		selection_ = core::resizeSelection(dragOrigin_, handle_, p, screenWidth, screenHeight);
+		hasSelection_ = true;
+		break;
+	case DragMode::None:
+		break;
+	}
+}
+
+void Overlay::onMouseDown(core::Point p)
+{
+	if (!capture_.valid() || mode_ != DragMode::None) {
+		return;
+	}
+	if (hasSelection_) {
+		const core::HitTarget target = core::hitTestSelection(selection_, p, kHandleHitTolerance);
+		if (target == core::HitTarget::Inside) {
+			mode_ = DragMode::Moving;
+			dragStart_ = p;
+			dragOrigin_ = selection_;
+			return;
+		}
+		if (target != core::HitTarget::None) {
+			mode_ = DragMode::Resizing;
+			handle_ = target;
+			dragStart_ = p;
+			dragOrigin_ = selection_;
+			return;
+		}
+		// 点空白：丢弃旧选区，以该点为起点重新框选。
+	}
+	mode_ = DragMode::Selecting;
+	dragStart_ = p;
+	hasSelection_ = false;
+	selection_ = {};
+	handle_ = core::HitTarget::None;
+}
+
+void Overlay::onMouseMove(core::Point p)
+{
+	if (mode_ == DragMode::None) {
+		return;
+	}
+	updateSelection(p);
+}
+
+void Overlay::onMouseUp(core::Point p)
+{
+	if (mode_ == DragMode::None) {
+		return;
+	}
+	updateSelection(p);
+	if (mode_ == DragMode::Selecting && !core::isValidSelection(selection_)) {
+		// 松开时仍小于 3×3：视为点击，不留下选区。
+		hasSelection_ = false;
+		selection_ = {};
+	} else {
+		hasSelection_ = true;
+	}
+	mode_ = DragMode::None;
+	handle_ = core::HitTarget::None;
+}
+
+HCURSOR Overlay::cursorAt(core::Point p) const
+{
+	if (mode_ == DragMode::Moving) {
+		return cursorForTarget(core::HitTarget::Inside);
+	}
+	if (mode_ == DragMode::Resizing) {
+		return cursorForTarget(handle_);
+	}
+	if (mode_ == DragMode::Selecting) {
+		return cursorForTarget(core::HitTarget::None);
+	}
+	if (hasSelection_) {
+		return cursorForTarget(core::hitTestSelection(selection_, p, kHandleHitTolerance));
+	}
+	return cursorForTarget(core::HitTarget::None);
 }
 
 void Overlay::paint()
@@ -54,19 +216,129 @@ void Overlay::paint()
 		return;
 	}
 
+	const float screenWidth = static_cast<float>(capture_.width());
+	const float screenHeight = static_cast<float>(capture_.height());
+
 	renderTarget_->BeginDraw();
 	renderTarget_->SetTransform(D2D1::Matrix3x2F::Identity());
 
-	const D2D1_RECT_F rect = D2D1::RectF(
-		0.0f, 0.0f,
-		static_cast<float>(capture_.width()), static_cast<float>(capture_.height()));
-	renderTarget_->DrawBitmap(bitmap_, rect, 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+	const D2D1_RECT_F full = D2D1::RectF(0.0f, 0.0f, screenWidth, screenHeight);
+	renderTarget_->DrawBitmap(bitmap_, full, 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
 
+	// 整体变暗。
 	ID2D1SolidColorBrush* dimBrush = nullptr;
 	if (SUCCEEDED(renderTarget_->CreateSolidColorBrush(
 			D2D1::ColorF(0.0f, 0.0f, 0.0f, kDimOpacity), &dimBrush))) {
-		renderTarget_->FillRectangle(rect, dimBrush);
+		renderTarget_->FillRectangle(full, dimBrush);
 		dimBrush->Release();
+	}
+
+	const bool showSelection = hasSelection_ && core::isValidSelection(selection_);
+	if (showSelection) {
+		const D2D1_RECT_F sel = D2D1::RectF(
+			static_cast<float>(selection_.left), static_cast<float>(selection_.top),
+			static_cast<float>(selection_.right), static_cast<float>(selection_.bottom));
+
+		// 选区内恢复原始亮度：裁剪到选区后把冻结原图再画一遍。
+		renderTarget_->PushAxisAlignedClip(sel, D2D1_ANTIALIAS_MODE_ALIASED);
+		renderTarget_->DrawBitmap(bitmap_, full, 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+		renderTarget_->PopAxisAlignedClip();
+
+		ID2D1SolidColorBrush* borderBrush = nullptr;
+		if (SUCCEEDED(renderTarget_->CreateSolidColorBrush(kBorderColor, &borderBrush))) {
+			renderTarget_->DrawRectangle(sel, borderBrush, kBorderWidth);
+
+			// 8 个手柄只在选区已落定（非拖拽中）时显示。
+			if (mode_ == DragMode::None) {
+				ID2D1SolidColorBrush* handleFill = nullptr;
+				if (SUCCEEDED(renderTarget_->CreateSolidColorBrush(kHandleFillColor, &handleFill))) {
+					const float left = static_cast<float>(selection_.left);
+					const float top = static_cast<float>(selection_.top);
+					const float right = static_cast<float>(selection_.right);
+					const float bottom = static_cast<float>(selection_.bottom);
+					const float xs[3] = {left, (left + right) / 2.0f, right};
+					const float ys[3] = {top, (top + bottom) / 2.0f, bottom};
+					for (int ix = 0; ix < 3; ++ix) {
+						for (int iy = 0; iy < 3; ++iy) {
+							if (ix == 1 && iy == 1) {
+								continue;  // 中间不是手柄
+							}
+							const float hx = xs[ix];
+							const float hy = ys[iy];
+							const D2D1_RECT_F handle = D2D1::RectF(
+								hx - kHandleSize / 2.0f, hy - kHandleSize / 2.0f,
+								hx + kHandleSize / 2.0f, hy + kHandleSize / 2.0f);
+							renderTarget_->FillRectangle(handle, handleFill);
+							renderTarget_->DrawRectangle(handle, borderBrush, kHandleOutlineWidth);
+						}
+					}
+					handleFill->Release();
+				}
+			}
+			borderBrush->Release();
+		}
+
+		// 尺寸提示：默认在选区左上角外侧；上面放不下时放进选区内部左上。
+		if (ensureTextResources()) {
+			wchar_t text[32]{};
+			swprintf_s(text, L"%d × %d",
+				selection_.right - selection_.left, selection_.bottom - selection_.top);
+			const UINT32 length = static_cast<UINT32>(wcslen(text));
+
+			IDWriteTextLayout* layout = nullptr;
+			if (SUCCEEDED(writeFactory_->CreateTextLayout(
+					text, length, textFormat_, screenWidth, screenHeight, &layout))) {
+				DWRITE_TEXT_METRICS metrics{};
+				if (SUCCEEDED(layout->GetMetrics(&metrics))) {
+					const float boxWidth = metrics.widthIncludingTrailingWhitespace + kHintPaddingX * 2.0f;
+					const float boxHeight = metrics.height + kHintPaddingY * 2.0f;
+					float boxX = static_cast<float>(selection_.left);
+					float boxY = static_cast<float>(selection_.top) - boxHeight - kHintGap;
+					if (boxY < 0.0f) {
+						boxX = static_cast<float>(selection_.left) + kHintGap;
+						boxY = static_cast<float>(selection_.top) + kHintGap;
+					}
+					if (boxX + boxWidth > screenWidth) {
+						boxX = screenWidth - boxWidth;
+					}
+					if (boxX < 0.0f) {
+						boxX = 0.0f;
+					}
+					if (boxY + boxHeight > screenHeight) {
+						boxY = screenHeight - boxHeight;
+					}
+					if (boxY < 0.0f) {
+						boxY = 0.0f;
+					}
+
+					const D2D1_RECT_F box = D2D1::RectF(boxX, boxY, boxX + boxWidth, boxY + boxHeight);
+					// 选区落定后用白底圆角框黑字；拖拽/移动/调整过程中保持深色底白字。
+					const bool settled = (mode_ == DragMode::None);
+					const D2D1_COLOR_F backgroundColor =
+						settled ? kHintSettledBackgroundColor : kHintBackgroundColor;
+					const D2D1_COLOR_F textColor = settled ? kHintSettledTextColor : kHintTextColor;
+					ID2D1SolidColorBrush* backgroundBrush = nullptr;
+					if (SUCCEEDED(renderTarget_->CreateSolidColorBrush(backgroundColor, &backgroundBrush))) {
+						if (settled) {
+							renderTarget_->FillRoundedRectangle(
+								D2D1::RoundedRect(box, kHintCornerRadius, kHintCornerRadius), backgroundBrush);
+						} else {
+							renderTarget_->FillRectangle(box, backgroundBrush);
+						}
+						backgroundBrush->Release();
+					}
+					ID2D1SolidColorBrush* textBrush = nullptr;
+					if (SUCCEEDED(renderTarget_->CreateSolidColorBrush(textColor, &textBrush))) {
+						const D2D1_RECT_F textRect = D2D1::RectF(
+							boxX + kHintPaddingX, boxY + kHintPaddingY,
+							boxX + boxWidth - kHintPaddingX, boxY + boxHeight - kHintPaddingY);
+						renderTarget_->DrawText(text, length, textFormat_, textRect, textBrush);
+						textBrush->Release();
+					}
+				}
+				layout->Release();
+			}
+		}
 	}
 
 	const HRESULT hr = renderTarget_->EndDraw();
@@ -102,6 +374,30 @@ bool Overlay::ensureRenderTarget()
 		renderTarget_ = nullptr;
 		return false;
 	}
+	return true;
+}
+
+bool Overlay::ensureTextResources()
+{
+	if (textFormat_ != nullptr) {
+		return true;
+	}
+	if (writeFactory_ == nullptr) {
+		if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+				reinterpret_cast<IUnknown**>(&writeFactory_)))) {
+			writeFactory_ = nullptr;
+			return false;
+		}
+	}
+	if (FAILED(writeFactory_->CreateTextFormat(
+			L"Segoe UI", nullptr,
+			DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+			kHintFontSize, L"en-US", &textFormat_))) {
+		textFormat_ = nullptr;
+		return false;
+	}
+	textFormat_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+	textFormat_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
 	return true;
 }
 

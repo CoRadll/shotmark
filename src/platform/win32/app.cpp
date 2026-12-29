@@ -1,6 +1,7 @@
 #include "shotmark/platform/win32/app.hpp"
 
 #include <windows.h>
+#include <windowsx.h>
 #include <objbase.h>
 
 #include <cctype>
@@ -25,6 +26,33 @@ HWND g_hwnd = nullptr;
 Overlay g_overlay;
 std::optional<core::Hotkey> g_currentHotkey;  // 当前已采纳的热键（解析后的值）
 bool g_autostart = true;
+
+// 鼠标消息 lParam 里的客户区坐标（有符号：鼠标带捕获拖出屏幕时可能越界）。
+core::Point mousePointFromLParam(LPARAM lParam)
+{
+	return core::Point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+}
+
+// 按鼠标当前位置更新覆盖层光标（边/角/内部/空白各不相同）。
+void updateOverlayCursor(HWND hwnd)
+{
+	POINT pt{};
+	if (!GetCursorPos(&pt)) {
+		return;
+	}
+	ScreenToClient(hwnd, &pt);
+	SetCursor(g_overlay.cursorAt(core::Point{pt.x, pt.y}));
+}
+
+// 退出本次截图交互：释放鼠标捕获、清掉抓屏与选区状态、隐藏覆盖层回后台。
+void cancelOverlay(HWND hwnd)
+{
+	if (GetCapture() == hwnd) {
+		ReleaseCapture();
+	}
+	g_overlay.clear();
+	ShowWindow(hwnd, SW_HIDE);
+}
 
 // Direct2D 需要 COM 初始化；进入 runApp 时初始化，离开时自动反初始化。
 struct ComGuard {
@@ -146,17 +174,49 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 		EndPaint(hwnd, &ps);
 		return 0;
 	}
+	case WM_LBUTTONDOWN:
+		if (IsWindowVisible(hwnd)) {
+			SetCapture(hwnd);
+			g_overlay.onMouseDown(mousePointFromLParam(lParam));
+			InvalidateRect(hwnd, nullptr, FALSE);
+		}
+		return 0;
+	case WM_MOUSEMOVE:
+		if (IsWindowVisible(hwnd)) {
+			if (GetCapture() == hwnd) {
+				g_overlay.onMouseMove(mousePointFromLParam(lParam));
+				InvalidateRect(hwnd, nullptr, FALSE);
+			}
+			updateOverlayCursor(hwnd);
+		}
+		return 0;
+	case WM_LBUTTONUP:
+		if (GetCapture() == hwnd) {
+			g_overlay.onMouseUp(mousePointFromLParam(lParam));
+			ReleaseCapture();
+			InvalidateRect(hwnd, nullptr, FALSE);
+		}
+		return 0;
+	case WM_RBUTTONDOWN:
+		if (IsWindowVisible(hwnd)) {
+			cancelOverlay(hwnd);
+		}
+		return 0;
+	case WM_SETCURSOR:
+		if (LOWORD(lParam) == HTCLIENT) {
+			updateOverlayCursor(hwnd);
+			return TRUE;
+		}
+		return DefWindowProcW(hwnd, message, wParam, lParam);
 	case WM_KEYDOWN:
 		if (wParam == VK_ESCAPE) {
-			g_overlay.clear();
-			ShowWindow(hwnd, SW_HIDE);
+			cancelOverlay(hwnd);
 			return 0;
 		}
 		return DefWindowProcW(hwnd, message, wParam, lParam);
 	case WM_CLOSE:
 		// 无边框覆盖层没有关闭按钮；Alt+F4 等仍走这里：释放这次抓屏并隐藏回后台。
-		g_overlay.clear();
-		ShowWindow(hwnd, SW_HIDE);
+		cancelOverlay(hwnd);
 		return 0;
 	case WM_DESTROY:
 		g_overlay.clear();

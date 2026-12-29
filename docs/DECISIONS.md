@@ -48,9 +48,37 @@ C++20、MSVC（VS 2022）、CMake + Ninja、三段结构（`shotmark_core` 静�
 
 ### A4. 抓屏改用 DXGI Desktop Duplication（GDI 作回退）
 
-用户实测全屏游戏下 GDI `BitBlt` 抓不到新画面（停在旧帧、无法冻结），要求解决。把 `ScreenCapture` 的抓屏实现改为 DXGI Desktop Duplication：枚举适配器找主屏 output → 在对应适配器上 `D3D11CreateDevice` → `IDXGIOutput1::DuplicateOutput` → `AcquireNextFrame(100ms)` → 拷到 staging texture → `Map` 逐行拷贝 32 位 BGRA 像素到 `std::vector<unsigned char>`。DXGI 初始化/枚举失败、格式不是 `DXGI_FORMAT_B8G8R8A8_UNORM`、或 100ms 内没有新帧（静态桌面超时）时，回退 GDI `BitBlt` 抓主屏并拷进同一像素缓冲。`ScreenCapture` 对外接口不变（`pixels()/pitch()/width()/height()`），`Overlay` 与上层不用改；CMake 链接加 `d3d11`、`dxgi`。
+用户实测全屏游戏下 GDI `BitBlt` 抓不到新画面（停在旧帧、无法冻结），要求解决。把 `ScreenCapture` 的抓屏实现改为 DXGI Desktop Duplication：枚举适配器找主屏 output → 在对应适配器上 `D3D11CreateDevice` → `IDXGIOutput1::DuplicateOutput` → `AcquireNextFrame(100ms)` → 拷到 staging texture → `Map` 逐行拷贝 32 位 BGRA 像素到 `std::vector<unsigned char>`。DXGI 初始化/枚举失败、格式不是 `DXGI_FORMAT_B8G8R8A8_UNORM`、或 100ms 内没有新帧时，回退 GDI `BitBlt` 抓主屏并拷进同一像素缓冲。`ScreenCapture` 对外接口不变（`pixels()/pitch()/width()/height()`），`Overlay` 与上层不用改；CMake 链接加 `d3d11`、`dxgi`。
 
-理由：功能优先于练习路线——「DXGI 留给 recorder」不再死守；全屏游戏（flip / 独占全屏）走自己的输出，GDI 读不到会显示旧帧。代价：每次抓屏创建 D3D11 设备与输出复制等 COM 对象，代码复杂度上升；静态桌面或 HDR 等非 BGRA 情形走 GDI 回退；只支持主屏单屏；独占到不到底能不能抓取决于游戏/驱动，需实测。DXGI 取帧要跳过仅指针更新的帧（`LastPresentTime == 0` / `AccumulatedFrames == 0`，其纹理实测为空/全黑），等 `LastPresentTime != 0` 的真实桌面帧，超时才回退 GDI。这推翻了 A1 的抓屏实现选择（A1 的 GDI 仅保留为回退）。
+取帧细节：必须跳过仅指针更新的帧（`LastPresentTime == 0` / `AccumulatedFrames == 0`，其纹理实测为空/全黑），循环 `AcquireNextFrame` 直到拿到 `LastPresentTime != 0` 的真实桌面帧或 100ms 截止，超时才回退 GDI。这推翻了 A1 的抓屏实现选择（A1 的 GDI 仅保留为回退）。
+
+理由：功能优先于练习路线——「DXGI 留给 recorder」不再死守；全屏游戏（flip / 独占全屏）走自己的输出，GDI 读不到会显示旧帧。
+
+**代价（已实测 / 真实付出去的）：**
+
+- **代码复杂度**：`screenCapture.cpp` 从纯 GDI 增加到两百多行，多了适配器/输出枚举、D3D11 设备、staging texture、帧生命周期、仅指针帧等概念；但只集中在一个文件，`Overlay`/`app` 等上层接口不变。
+- **每次热键重建 D3D11 设备 + `DuplicateOutput`**：有真实开销。探针粗测单次约 230–290ms（含进程启动与 Debug 构建，纯抓屏耗时不单列）；用户热键体感可接受，但初始化不是免费的。以后要优化可缓存设备/duplication（会增加复杂度）。
+
+**未验证边界 / 风险（都不算已付的成本；有回退但回退不万能）：**
+
+- HDR 或非 `DXGI_FORMAT_B8G8R8A8_UNORM` 输出：回退 GDI，可能旧帧或颜色不准（当前用户 SDR 环境不触发）
+- `DXGI_ERROR_ACCESS_LOST`（全屏切换/改分辨率瞬间）：目前直接回退 GDI，不做重新初始化重试；概率低、未实测
+- 独占全屏能否抓到/覆盖取决于游戏与驱动：Mindustry 已实测通过（含显示时重新置顶），但不能保证所有游戏/驱动——这是未知风险，不是已付的代价
+- 仅主屏单屏（U5 产品决定，不由 DXGI 引入）；旋转屏未处理
+- 「静态桌面 100ms 无新帧 → GDI 回退」是保守兜底：探针里首帧仅指针帧之后立刻拿到真实桌面帧，未实际触发超时
+- 受保护内容抓不到：GDI 与 DXGI 都有，不是换 DXGI 才有的
+
+### A5. 选区几何纯逻辑放 core::selection
+
+V3 的选区计算放 `include/shotmark/core/selection.hpp` / `src/core/selection.cpp`，提供 `Point`、`Rect`（半开区间 `[left,right) × [top,bottom)`）、`HitTarget`、`kMinSelectionSize = 3` 和六个纯函数：`normalizeRect`、`clampRect`、`isValidSelection`、`hitTestSelection`、`moveSelection`、`resizeSelection`。坐标都是物理像素。约定：`normalizeRect` 包含两端像素（`right/bottom = max + 1`），不处理屏幕边界；`clampRect` 四边夹到 `[0,screenWidth]`/`[0,screenHeight]`，可能退化成零宽；`isValidSelection` 要求宽高都 ≥3；`hitTestSelection` 判定顺序为四角 → 四边 → 内部（半开区间）→ `None`，容差由调用方传入（overlay 用 6px）；`moveSelection` 整块平移并留在屏内、宽高不变；`resizeSelection` 拖左/上取 `p.x/p.y`、右/下取 `p.x+1/p.y+1`，新边同时受屏幕和最小 3×3 约束、拖过对边夹到最小尺寸不翻转，`Inside`/`None` 原样返回。实现在 `selection.cpp` 由用户完成（AI 写了 `hitTestSelection`、`resizeSelection` 与全部测试）。
+
+理由：符合 CONVENTIONS「能无窗口测试的逻辑放 core」；1 像素端点约定、命中优先级和夹紧方向都有 `tests/test_selection.cpp` 钉住。代价：core 多一层坐标约定，`platform` 绘制时要把 `Rect` 转成 D2D 的矩形。
+
+### A6. 输出模块拆成 clipboard / pngEncoder / saveDialog
+
+V4 的输出实现拆成三个独立平台模块：`platform/win32/clipboard`（写剪贴板）、`pngEncoder`（WIC 编码 PNG）、`saveDialog`（`IFileSaveDialog` 系统保存对话框），不塞进 `overlay`/`app`；选区像素裁切作为 core 纯逻辑（V4 实现）。
+
+理由：职责清楚，M3 加标注明不影响输出路径。代价：多几个文件，构建要多链 `windowscodecs` 等系统库（V4 落地时加）。
 
 ## 数据设计
 
@@ -112,6 +140,29 @@ M1 只处理一块主显示器，不处理多屏虚拟桌面与负坐标。理�
 
 理由：DPI 感知后 `GetSystemMetrics` / 鼠标坐标 / 位图尺寸一一对应，高缩放（125%/150%）下不会出现位图被系统放大发糊、框选错位的问题。代价：manifest 或启动 API 一处；若之后要多屏不同 DPI，这个声明正好是基础。
 
+### U7. 选区交互
+
+- 无选区时左键拖拽新建：允许反向拖，结果自动归一化并裁到屏幕；拖拽小于 3×3 视为点击，不生成选区、不弹工具条
+- 有选区时：拖内部移动（整块限制在屏幕内，宽高不变）；拖 4 条边改对应边，拖 4 个角改相邻两条边；拖过对边/超出屏幕夹到最小 3×3，不翻转
+- 点空白处或空白处拖拽 = 丢弃旧选区重新框选；拖动/调整期间隐藏工具条，松开后按新位置重新显示（工具条 V4 实现）
+- 任意交互状态按 ESC 或右键都直接清空并隐藏覆盖层回后台（与 V2 一致，不保留选区/工具条）；Alt+F4/`WM_CLOSE` 同
+
+理由：用户逐项拍板，接近常见截图工具。代价：状态机多「新建/移动/调整」三个拖拽分支，多一套命中测试；极小选区（3×3）的手柄命中带会覆盖整个选区。
+
+### U8. 选区视觉
+
+选区外整体变暗（0.45）；选区内恢复原亮度（裁剪后重画冻结原图）；1px 亮蓝边框；选区落定后显示 8 个白色小方块手柄（拖拽中不显示）；尺寸提示 `宽 × 高`（如 `800 × 600`）在选区左上角外侧，上方放不下时移到选区内部左上（DirectWrite）。样式随状态变：**选区落定后为白底圆角框黑字，拖拽/移动/调整过程中维持深色底白字**。颜色、圆角、线宽、手柄大小、字号、边距、遮罩浓度等参数集中放 `overlay.cpp` 顶部常量。
+
+理由：用户要求 D6「弄好一点，方便随时调整」。代价：样式常量改后要重新编译；提示文字在极小选区周围可能盖住部分内容。
+
+### U9. 工具条定位、按钮与实现方式（V4 实现）
+
+- 位置：以选区右下为起点，工具条右端对齐选区右边缘、向左延伸；左边放不下时整条顶到屏幕左边。默认在选区下方（间隔约 8px），下方放不下时底边顶到屏幕下边。即 `x = clamp(选区right - 条宽, 0, 屏宽 - 条宽)`、`y = clamp(选区bottom + 间隔, 0, 屏高 - 条高)`，不翻面
+- 按钮全部用图标，具体图标实现时再定；布局按 U4 给标注按钮预留空间（分隔线/空白占位）
+- 在同一覆盖层窗口内用 Direct2D 自绘工具条并自己做按钮命中，不建独立子窗口/原生按钮
+
+理由：用户要求定位与 QQ 一致、全用图标；同窗口自绘让置顶/隐藏/随选区移动都跟着覆盖层走。代价：命中与图标绘制自己维护。
+
 ## 运行时行为
 
 ### R1. 热键唤起覆盖层，完成后消失
@@ -152,14 +203,21 @@ M1 只处理一块主显示器，不处理多屏虚拟桌面与负坐标。理�
 
 理由：用户明确要求；工程上不允许出现多实例——热键、开机自启等全局资源只有一个进程在管。代价：想同时跑两个版本调试要先关掉前一个；互斥体命名要避免和其它程序撞。
 
-### R7. 保存对话框取消后回到工具条
+### R7. 点「保存」即退出截图
 
-点工具条的「保存」弹出系统保存对话框：保存成功 → 覆盖层消失；用户**取消**对话框 → 覆盖层和工具条保持原状（回到工具条状态，可继续点复制/保存）。
+点工具条的「保存」：先把选区像素裁出来留在内存，覆盖层直接清空并隐藏回后台，再弹出系统保存对话框。保存成功、用户取消、保存失败都留在后台，不回工具条；想再存一次需重新按热键截图。
 
-理由：用户拍板。代价：覆盖层在对话框期间如何隐藏/恢复要处理好（见 U3 代价与 STATE 未决问题）。
+（2026-12-30 变更：原决定是「保存对话框取消后回到工具条」；M2 讨论时用户拍板改为现在的行为，更接近 QQ、实现更简单。）理由：退出截图后再弹对话框不会挡住对话框，也不用维护对话框期间覆盖层隐藏/恢复的状态。代价：取消保存后要重新截图；失败用 MessageBox 提示（R9）。
 
 ### R8. 剪贴板写图片用 CF_DIBV5 + CF_DIB
 
 「复制」按钮把选区图像同时以两种格式放上剪贴板：`CF_DIBV5`（32 位 BGRA，alpha 全 255 保证不透明）和 `CF_DIB`（兼容只认老格式的程序）；不写 PNG 剪贴板格式。
 
 理由：`CF_DIB` 兼容性最广，`CF_DIBV5` 给现代程序带 alpha 语义；截图本身无透明需求，alpha 全 255 即可。代价：要处理 `OpenClipboard` 失败重试（剪贴板被别的程序占用）、`SetClipboardData` 后内存所有权归系统不能再 `GlobalFree`；两份数据两个 `HGLOBAL`。
+
+### R9. 输出失败提示与剪贴板重试
+
+- 剪贴板：`OpenClipboard` 失败时重试 5 次、间隔约 20ms；仍失败用 `MessageBox` 提示，覆盖层保持原状
+- 保存失败：用 `MessageBox` 提示错误（此时覆盖层已按 R7 退出，不会挡）
+
+理由：用户拍板 D12/D13，错误信息直达。代价：`MessageBox` 是阻塞模态，弹出期间主线程停在这里；剪贴板重试总延迟约 100ms。

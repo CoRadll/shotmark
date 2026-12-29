@@ -12,7 +12,8 @@ set(SHOTMARK_WARN_FLAGS /Zc:__cplusplus /permissive- /W4 /utf-8)
 
 # ---------- core 静态库 ----------
 add_library(shotmark_core STATIC
-	src/core/hotkey.cpp)
+	src/core/hotkey.cpp
+	src/core/selection.cpp)
 
 target_include_directories(shotmark_core PUBLIC include)
 
@@ -37,6 +38,7 @@ target_link_libraries(shotmark PRIVATE
 	shell32 ole32    # config: SHGetKnownFolderPath / CoTaskMemFree
 	advapi32         # autostart: HKCU Run 注册表读写
 	d2d1             # V2: Direct2D 覆盖层绘制
+	dwrite           # V3: 选区尺寸提示文字
 	d3d11 dxgi)      # V2: DXGI Desktop Duplication 抓屏（GDI 作回退）
 
 if (WIN32)
@@ -56,7 +58,8 @@ endif()
 # ---------- 测试 ----------
 add_executable(shotmark_tests
 	external/catch2/catch_amalgamated.cpp
-	tests/test_hotkey.cpp)
+	tests/test_hotkey.cpp
+	tests/test_selection.cpp)
 
 target_include_directories(shotmark_tests PRIVATE external/catch2)
 target_link_libraries(shotmark_tests PRIVATE shotmark_core)

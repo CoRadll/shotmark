@@ -65,10 +65,10 @@ V1、V2 均已验收通过，**M1 完成**。地基打好，以后只管截图�
 
 ### M2 基本可用：框选 + 工具条 + 输出
 
-- **V3 框选交互**：全屏变暗（U2）、拖选后选区恢复原亮度 + 边框 + 尺寸提示；ESC 取消。
-- **V4 工具条 + 输出**：框选松开后出现浮动工具条（复制 / 保存；给标注按钮留位置），复制到剪贴板、保存对话框存 PNG，动作后覆盖层消失。
+- **V3 框选交互** ✅ 2026-12-30 用户真机验收通过：全屏变暗（U2）、拖选后选区恢复原亮度 + 1px 亮色边框 + 8 个手柄 + 尺寸提示（`宽 × 高`，左上角外侧；落定后白底圆角框黑字，拖拽/移动/调整过程中维持深色底白字）；ESC/右键取消；支持选区拖动、8 向调整（拖过对边夹到最小 3×3 不翻转、整块限制在屏幕内）、点空白重新框选、反向拖与拖出屏幕裁剪；拖动/调整时隐藏工具条、松开重定位留给 V4。交互与几何规则见 `DECISIONS.md` 的 A5/U7/U8。
+- **V4 工具条 + 输出**（待做）：框选松开后出现浮动工具条（图标按钮：复制 / 保存，给标注按钮留位置；定位与外观见 U9），复制到剪贴板、系统对话框存 PNG；点保存即退出截图（R7），保存失败/剪贴板失败用 MessageBox 提示（R9）。
 
-V3、V4 通过 = 基本可使用。
+V3 已通过，V4 通过 = 基本可使用。
 
 ### M3 功能齐全：标注
 
@@ -83,20 +83,21 @@ V3、V4 通过 = 基本可使用。
 | 模块 | 位置 | 状态 |
 |---|---|---|
 | hotkey | core | 完成（用户实现）：`parseHotkey`（空白从宽删除所有空白、整体转大写、最多 2 修饰键 + 1 主键、主键 A–Z/0–9/F1–F12）与 `formatHotkey`（`Ctrl`、`Shift`、`Alt`、`Win` 固定顺序 + 主键大写，非法 vk 返回空串）。`tests/test_hotkey.cpp` 10 个用例、94 条断言全绿，含格式、固定顺序、非法 vk、往返测试 |
+| selection | core | 完成（V3 已验收；用户实现，AI 补 `hitTestSelection`/`resizeSelection` 与测试）：`Point`/`Rect`（半开区间，含端点像素 `right/bottom = max+1`）/`HitTarget`/`kMinSelectionSize=3`；六个纯函数 `normalizeRect`（不夹屏幕）、`clampRect`（四边夹到 `[0,W]×[0,H]`，可能零宽）、`isValidSelection`（宽高 ≥3）、`hitTestSelection`（角→边→半开内部→None，容差由调用方传）、`moveSelection`（整块留屏内、宽高不变）、`resizeSelection`（右/下取 `p+1`，左/上取 `p`，屏幕+最小 3×3，拖过对边不翻转，Inside/None 原样返回）；`tests/test_selection.cpp` 10 组用例全绿（全项目 183 断言/20 用例） |
 | singleInstance | platform/win32 | 完成：`Global\Shotmark.SingleInstance` 命名互斥体，第二个实例直接退出（R6） |
 | config | platform/win32 | 完成：读 `%LOCALAPPDATA%\Shotmark\config.ini` 的 `[shotmark]` 段（缺文件生成默认、缺项/空值填默认字符串）；`Config` 两个字段都是 `std::string`，只返回原样字符串，不做合法性判断/不写回；提供只写不校验的 `writeHotkey` / `writeAutostart` |
 | window | platform/win32 | 完成（V2 已验收）：覆盖层窗口改为无边框全屏置顶 `WS_POPUP` + `WS_EX_TOPMOST \| WS_EX_TOOLWINDOW`、主屏物理像素大小（0,0 起）、初始隐藏、`hbrBackground = nullptr`；类名/标题不变 |
 | screenCapture | platform/win32 | 完成（V2 已验收，DXGI + GDI 回退）：`capture()` 优先 `captureWithDxgi()`（枚举适配器/主屏 output → D3D11 设备 → `DuplicateOutput` → `AcquireNextFrame(100ms)` → staging texture → Map 逐行拷贝 BGRA 到 `std::vector<unsigned char>`），失败/无新帧/非 `DXGI_FORMAT_B8G8R8A8_UNORM` 回退 `captureWithGdi()`（`BitBlt` 到 DIBSection 再拷入同一缓冲）；对外接口不变（`pixels()/pitch()/width()/height()`），只改抓屏实现（A4）；修复：跳过 `LastPresentTime == 0` 的仅指针帧（实测其纹理全黑）直到拿到真实桌面帧或超时回退 |
-| overlay | platform/win32 | 完成（V2 已验收）：`Overlay` 类，`capture(hwnd)` 抓屏 + `ID2D1HwndRenderTarget`（DPI 固定 96、物理像素尺寸）+ `CreateBitmap(BGRA)`；`paint()` 画冻结图再叠 0.45 不透明度黑遮罩；`clear()` 释放位图与抓屏像素；`D2DERR_RECREATE_TARGET` 时释放设备并在下次 `WM_PAINT` 用保留像素重建；只画，不处理交互 |
-| app | platform/win32 | 完成（V1 + config 轮询 + V2）：DPI 感知 → 单实例 → COM 初始化（RAII `ComGuard`）→ 建窗 → 启动读配置并 resolve（非法热键回退默认并写回；autostart 非规范值写回规范值）→ 注册热键 → 同步 Run 键 → 消息循环；`SetTimer` 每秒 `WM_TIMER → refreshConfig()`；`WM_HOTKEY`（窗口隐藏时）：`g_overlay.capture(hwnd)` 成功后 `ShowWindow + SetWindowPos(HWND_TOPMOST, SWP_NOMOVE|NOSIZE|SHOWWINDOW) + BringWindowToTop + SetForegroundWindow + SetFocus + InvalidateRect + UpdateWindow`（全屏游戏激活期间系统可能把原 topmost 窗口降级，显示时重新置顶）；`WM_PAINT`：`BeginPaint → g_overlay.paint() → EndPaint`；`WM_ERASEBKGND` 返回 1；`WM_KEYDOWN` VK_ESCAPE：`g_overlay.clear()` + `SW_HIDE`；`WM_CLOSE` 同样释放+隐藏；`WM_DESTROY` 清 overlay、注销热键、`KillTimer`、退出；渲染失败不显示窗口，注册冲突静默（D1） |
+| overlay | platform/win32 | 完成（V2 + V3 已验收）：`capture(hwnd)` 抓屏 + `ID2D1HwndRenderTarget`（DPI 固定 96、物理像素尺寸）+ `CreateBitmap(BGRA)`；整体 0.45 黑遮罩；V3 交互状态（`DragMode::None/Selecting/Moving/Resizing` + `hasSelection_`）：按下时先 `hitTestSelection`（容差 6px）分派内部移动 / 边角调整（按下时锁定 handle，用按下时原始选区计算）/ 空白重新框选（反向拖归一化 + `clampRect`，松开时 `<3×3` 判无效丢弃）；拖动/调整期间不显示手柄，松开后显示 8 个白色手柄；绘制选区内裁剪重画原图恢复亮度、1px 亮蓝边框、DirectWrite 尺寸提示（左上角外侧深色底白字，放不下移到选区内左上）；`cursorAt()` 按边/角/内部/空白返回系统调整光标/移动光标/十字；`D2DERR_RECREATE_TARGET` 仍重建；视觉/命中参数集中在 `overlay.cpp` 顶部常量；`hasSelection()/selection()` 留给 V4 输出 |
+| app | platform/win32 | 完成（V1 + config 轮询 + V2 + V3）：DPI 感知 → 单实例 → COM 初始化（RAII `ComGuard`）→ 建窗 → 启动读配置并 resolve（非法热键回退默认并写回；autostart 非规范值写回规范值）→ 注册热键 → 同步 Run 键 → 消息循环；`SetTimer` 每秒 `WM_TIMER → refreshConfig()`；`WM_HOTKEY`（窗口隐藏时）：`g_overlay.capture(hwnd)` 成功后 `ShowWindow + SetWindowPos(HWND_TOPMOST, SWP_NOMOVE|NOSIZE|SHOWWINDOW) + BringWindowToTop + SetForegroundWindow + SetFocus + InvalidateRect + UpdateWindow`（全屏游戏激活期间系统可能把原 topmost 窗口降级，显示时重新置顶）；`WM_PAINT`：`BeginPaint → g_overlay.paint() → EndPaint`；`WM_ERASEBKGND` 返回 1；V3：`WM_LBUTTONDOWN` 捕获鼠标并 `onMouseDown`，`WM_MOUSEMOVE`（捕获中）`onMouseMove` + 重绘、并更新光标，`WM_LBUTTONUP` `onMouseUp` 后释放捕获 + 重绘，`WM_SETCURSOR` 设 overlay 光标；`WM_RBUTTONDOWN`/ESC/`WM_CLOSE` 走 `cancelOverlay`（有捕获则释放、`clear`、隐藏）；`WM_DESTROY` 清 overlay、注销热键、`KillTimer`、退出；渲染失败不显示窗口，注册冲突静默（D1） |
 | autostart | platform/win32 | 完成：`syncAutostart(bool)` 写/删 `HKCU\...\Run` 的 `Shotmark` 值（带引号 exe 全路径），`GetModuleFileNameW` + `RegCreateKeyExW/RegSetValueExW/RegDeleteValueW`；app 启动时与值变化时调用 |
 | 热键轮询热重载 | platform/win32 | 完成：`SetTimer` 1000ms；非规范/非法值由 app 写回（`hotkey` → 默认、`autostart` → `true`/`false` 规范文本）；注册失败静默（D1） |
 
 ## 下一步
 
 - **M1 完成**，全部验收通过：V1（`71bba2c`，CI success）、V1 增量 config/热重载/自启（`c97afa7`）、V2（2026-12-29 用户验收；含 Mindustry 独占全屏通过：仅指针帧黑屏修复 + 显示时 `SetWindowPos(HWND_TOPMOST)`/`BringWindowToTop` 重新置顶）
-- V2 改动尚未提交（`CMakeLists.txt`、`window.*`、`app.cpp`、新增 `screenCapture.*`、`overlay.*`、`docs/`）
-- 下一步进入 **M2 的 V3 框选交互**：拖选后选区恢复原亮度 + 边框 + 尺寸提示；ESC 取消；开始前先和用户确认未决的交互细节
+- V2 已提交 `6e07fea feat: 完成抓屏冻结与全屏变暗覆盖层`；之后的 DECISIONS/STATE 文档改动与 V3 代码（selection、overlay、app、CMake、测试）均尚未提交，由用户提交
+- **M2 的 V3 框选交互 2026-12-30 真机验收通过**，下一步做 **V4 工具条 + 输出**：V4-1 选区像素裁切纯逻辑（core，用户实现，AI 补测试）→ V4-2 工具条自绘（Direct2D，全图标按钮，定位按 U9）→ V4-3 输出三模块 `clipboard`/`pngEncoder`/`saveDialog`（A6）→ V4-4 复制/保存流程接线（点保存即退出截图，R7；失败 MessageBox，R9）→ V4-5 构建 + 测试 → V4-6 真机验收
 
 ## 工作约定
 
@@ -108,8 +109,7 @@ V3、V4 通过 = 基本可使用。
 
 （之前的范围/捕获/绘制/输出/交互/DPI 问题均已拍板，见 `DECISIONS.md`；以下是还没定的）
 
-- **覆盖层交互细节**：框选后能否重选/调整选区；工具条出现后按 Esc 是否收起；`V3/V4` 前定。
-- **保存相关**：保存对话框弹出时覆盖层怎么处理（隐藏/降级，避免挡住对话框）、保存失败是否提示；`V4` 前定。（取消已定：回到工具条，见 R7）
+- **工具条图标具体样式**：按钮已定全用图标（U9），具体图标 V4 实现时再定。
 - **标注工具清单**：M3 再定。
 - **发布形态**：M4 再定。
 
@@ -123,6 +123,8 @@ V3、V4 通过 = 基本可使用。
 - **仅指针帧**：DXGI 首帧常是 `LastPresentTime == 0` 的仅指针帧（纹理全黑），已循环跳过直到拿到真实桌面帧或超时回退
 - **无鼠标指针**：抓屏不含鼠标指针（U2 决定）
 - **每次热键重建 D3D11 设备 + `DuplicateOutput`**，耗时未精细测；目前只在用户的 GTX 1650 Ti / 1920×1080 / Win11 上验收
+- **极小选区的拖动**：3×3 选区小于手柄命中带（容差 6px 向两侧延伸），整个选区都会被判为边/角，内部拖动实际命中手柄；属于极端选区，正常尺寸不受影响
+- **选区视觉为默认值**：边框颜色/线宽、手柄大小、尺寸提示字号与位置、遮罩浓度集中在 `overlay.cpp` 顶部常量，等实际使用后按手感微调
 
 ## 踩过的坑
 
