@@ -66,9 +66,9 @@ V1、V2 均已验收通过，**M1 完成**。地基打好，以后只管截图�
 ### M2 基本可用：框选 + 工具条 + 输出
 
 - **V3 框选交互** ✅ 2026-12-30 用户真机验收通过：全屏变暗（U2）、拖选后选区恢复原亮度 + 1px 亮色边框 + 8 个手柄 + 尺寸提示（`宽 × 高`，左上角外侧；落定后白底圆角框黑字，拖拽/移动/调整过程中维持深色底白字）；ESC/右键取消；支持选区拖动、8 向调整（拖过对边夹到最小 3×3 不翻转、整块限制在屏幕内）、点空白重新框选、反向拖与拖出屏幕裁剪；拖动/调整时隐藏工具条、松开重定位留给 V4。交互与几何规则见 `DECISIONS.md` 的 A5/U7/U8。
-- **V4 工具条 + 输出**（待做）：框选松开后出现浮动工具条（图标按钮：复制 / 保存，给标注按钮留位置；定位与外观见 U9），复制到剪贴板、系统对话框存 PNG；点保存即退出截图（R7），保存失败/剪贴板失败用 MessageBox 提示（R9）。
+- **V4 工具条 + 输出** ✅ 2026-12-30 用户真机验收通过（随后只调整了图标顺序为从右向左）：框选松开后出现浮动工具条（右对齐选区右边缘向左延伸、越界顶左/顶底；从右向左依次为复制=绿色勾、保存=白色向下箭头进托盘、分隔线 + 标注预留空白，见 U9）；复制：裁切选区 → `CF_DIBV5`+`CF_DIB` 写剪贴板（alpha 255，`OpenClipboard` 重试 5×20ms）→ 成功即清空隐藏；失败 MessageBox、覆盖层保持原状；保存：裁切 → 先清空隐藏退出截图（R7）→ `IFileSaveDialog`（默认 `shotmark-yyyyMMdd-HHmmss.png`、起始图片文件夹、仅 PNG）→ WIC 编码写 PNG；取消/失败都留后台，失败 MessageBox（R9）。
 
-V3 已通过，V4 通过 = 基本可使用。
+V3、V4 均通过，**M2 完成**（基本可使用）。
 
 ### M3 功能齐全：标注
 
@@ -83,21 +83,26 @@ V3 已通过，V4 通过 = 基本可使用。
 | 模块 | 位置 | 状态 |
 |---|---|---|
 | hotkey | core | 完成（用户实现）：`parseHotkey`（空白从宽删除所有空白、整体转大写、最多 2 修饰键 + 1 主键、主键 A–Z/0–9/F1–F12）与 `formatHotkey`（`Ctrl`、`Shift`、`Alt`、`Win` 固定顺序 + 主键大写，非法 vk 返回空串）。`tests/test_hotkey.cpp` 10 个用例、94 条断言全绿，含格式、固定顺序、非法 vk、往返测试 |
-| selection | core | 完成（V3 已验收；用户实现，AI 补 `hitTestSelection`/`resizeSelection` 与测试）：`Point`/`Rect`（半开区间，含端点像素 `right/bottom = max+1`）/`HitTarget`/`kMinSelectionSize=3`；六个纯函数 `normalizeRect`（不夹屏幕）、`clampRect`（四边夹到 `[0,W]×[0,H]`，可能零宽）、`isValidSelection`（宽高 ≥3）、`hitTestSelection`（角→边→半开内部→None，容差由调用方传）、`moveSelection`（整块留屏内、宽高不变）、`resizeSelection`（右/下取 `p+1`，左/上取 `p`，屏幕+最小 3×3，拖过对边不翻转，Inside/None 原样返回）；`tests/test_selection.cpp` 10 组用例全绿（全项目 183 断言/20 用例） |
+| selection | core | 完成（V3 已验收；用户实现，AI 补 `hitTestSelection`/`resizeSelection` 与测试）：`Point`/`Rect`（半开区间，含端点像素 `right/bottom = max+1`）/`HitTarget`/`kMinSelectionSize=3`；六个纯函数 `normalizeRect`（不夹屏幕）、`clampRect`（四边夹到 `[0,W]×[0,H]`，可能零宽）、`isValidSelection`（宽高 ≥3）、`hitTestSelection`（角→边→半开内部→None，容差由调用方传）、`moveSelection`（整块留屏内、宽高不变）、`resizeSelection`（右/下取 `p+1`，左/上取 `p`，屏幕+最小 3×3，拖过对边不翻转，Inside/None 原样返回）；`tests/test_selection.cpp` 10 组用例全绿 |
+| imageCrop | core | 完成（V4-1，用户实现 `cropSelection`，AI 写 `imageCrop.hpp` + `tests/test_imageCrop.cpp` 6 组用例）：`ImageView`（32 位 BGRA top-down + width/height/pitch）与 `CroppedImage`（紧密排列）；`cropSelection(source, selection)` 校验指针/宽高/pitch/选区范围与空反向矩形后逐行 `memcpy`、跳过源图行尾填充；非法参数返回空图，不检查最小尺寸、不改字节（含 alpha 原样）；`tests/test_imageCrop.cpp` 6 组用例全绿（全项目 218 断言/26 用例） |
 | singleInstance | platform/win32 | 完成：`Global\Shotmark.SingleInstance` 命名互斥体，第二个实例直接退出（R6） |
 | config | platform/win32 | 完成：读 `%LOCALAPPDATA%\Shotmark\config.ini` 的 `[shotmark]` 段（缺文件生成默认、缺项/空值填默认字符串）；`Config` 两个字段都是 `std::string`，只返回原样字符串，不做合法性判断/不写回；提供只写不校验的 `writeHotkey` / `writeAutostart` |
 | window | platform/win32 | 完成（V2 已验收）：覆盖层窗口改为无边框全屏置顶 `WS_POPUP` + `WS_EX_TOPMOST \| WS_EX_TOOLWINDOW`、主屏物理像素大小（0,0 起）、初始隐藏、`hbrBackground = nullptr`；类名/标题不变 |
 | screenCapture | platform/win32 | 完成（V2 已验收，DXGI + GDI 回退）：`capture()` 优先 `captureWithDxgi()`（枚举适配器/主屏 output → D3D11 设备 → `DuplicateOutput` → `AcquireNextFrame(100ms)` → staging texture → Map 逐行拷贝 BGRA 到 `std::vector<unsigned char>`），失败/无新帧/非 `DXGI_FORMAT_B8G8R8A8_UNORM` 回退 `captureWithGdi()`（`BitBlt` 到 DIBSection 再拷入同一缓冲）；对外接口不变（`pixels()/pitch()/width()/height()`），只改抓屏实现（A4）；修复：跳过 `LastPresentTime == 0` 的仅指针帧（实测其纹理全黑）直到拿到真实桌面帧或超时回退 |
 | overlay | platform/win32 | 完成（V2 + V3 已验收）：`capture(hwnd)` 抓屏 + `ID2D1HwndRenderTarget`（DPI 固定 96、物理像素尺寸）+ `CreateBitmap(BGRA)`；整体 0.45 黑遮罩；V3 交互状态（`DragMode::None/Selecting/Moving/Resizing` + `hasSelection_`）：按下时先 `hitTestSelection`（容差 6px）分派内部移动 / 边角调整（按下时锁定 handle，用按下时原始选区计算）/ 空白重新框选（反向拖归一化 + `clampRect`，松开时 `<3×3` 判无效丢弃）；拖动/调整期间不显示手柄，松开后显示 8 个白色手柄；绘制选区内裁剪重画原图恢复亮度、1px 亮蓝边框、DirectWrite 尺寸提示（左上角外侧深色底白字，放不下移到选区内左上）；`cursorAt()` 按边/角/内部/空白返回系统调整光标/移动光标/十字；`D2DERR_RECREATE_TARGET` 仍重建；视觉/命中参数集中在 `overlay.cpp` 顶部常量；`hasSelection()/selection()` 留给 V4 输出 |
-| app | platform/win32 | 完成（V1 + config 轮询 + V2 + V3）：DPI 感知 → 单实例 → COM 初始化（RAII `ComGuard`）→ 建窗 → 启动读配置并 resolve（非法热键回退默认并写回；autostart 非规范值写回规范值）→ 注册热键 → 同步 Run 键 → 消息循环；`SetTimer` 每秒 `WM_TIMER → refreshConfig()`；`WM_HOTKEY`（窗口隐藏时）：`g_overlay.capture(hwnd)` 成功后 `ShowWindow + SetWindowPos(HWND_TOPMOST, SWP_NOMOVE|NOSIZE|SHOWWINDOW) + BringWindowToTop + SetForegroundWindow + SetFocus + InvalidateRect + UpdateWindow`（全屏游戏激活期间系统可能把原 topmost 窗口降级，显示时重新置顶）；`WM_PAINT`：`BeginPaint → g_overlay.paint() → EndPaint`；`WM_ERASEBKGND` 返回 1；V3：`WM_LBUTTONDOWN` 捕获鼠标并 `onMouseDown`，`WM_MOUSEMOVE`（捕获中）`onMouseMove` + 重绘、并更新光标，`WM_LBUTTONUP` `onMouseUp` 后释放捕获 + 重绘，`WM_SETCURSOR` 设 overlay 光标；`WM_RBUTTONDOWN`/ESC/`WM_CLOSE` 走 `cancelOverlay`（有捕获则释放、`clear`、隐藏）；`WM_DESTROY` 清 overlay、注销热键、`KillTimer`、退出；渲染失败不显示窗口，注册冲突静默（D1） |
+| overlay（V4 增量，已验收） | platform/win32 | 工具条自绘：`computeToolbar` 按 U9 定位（`x=clamp(right-条宽,0,屏宽-条宽)`、`y=clamp(bottom+8,0,屏高-条高)`），条宽 237（两个 28px 按钮 + 分隔线 + 156px 标注预留区）、高 36；**图标从右向左排：最右复制=绿色勾，往左保存=白色向下箭头进托盘，再往左分隔线 + 标注预留空白**；按钮悬停高亮；`onMouseDown` 返回 `ToolbarAction::Copy/Save`（点在工具条非按钮区域吞掉不处理）；`onMouseMove` 返回是否需要重绘（拖拽更新选区 / 空闲更新悬停）；`isInteracting()`；`cropSelection()` 把 `capture_` 像素按 `selection_` 交给 `core::cropSelection`；工具条只在 `hasSelection_ && mode_==None` 时显示，拖拽中隐藏、松开重定位；光标在工具条按钮上为手形、条上为箭头 |
+| clipboard | platform/win32 | 完成（V4 已验收）：`writeImageToClipboard(owner, image, error)`；把裁好的 BGRA 图构造成自底向上 32 位 DIB：`CF_DIBV5`（`BITMAPV5HEADER`，`BI_BITFIELDS`，BGRA masks，`LCS_WINDOWS_COLOR_SPACE`）+ `CF_DIB`（`BITMAPINFOHEADER`，`BI_RGB`）；像素逐行倒序拷贝、alpha 置 255；`OpenClipboard` 失败重试 5 次×20ms，仍失败填 error；`SetClipboardData` 成功后所有权归系统不再 `GlobalFree`，失败路径释放 `HGLOBAL` |
+| pngEncoder | platform/win32 | 完成（V4 已验收）：`savePng(path, image, error)`；WIC：`CoCreateInstance(CLSID_WICImagingFactory)` → `CreateBitmapFromMemory(32bppBGRA)`（alpha 统一置 255）→ `IWICStream::InitializeFromFilename(GENERIC_WRITE)` → `CreateEncoder(GUID_ContainerFormatPng)` → `CreateNewFrame`/`Initialize`/`SetSize`/`SetPixelFormat`/`WriteSource`/`Commit`；ComPtr 管生命周期，失败把 HRESULT 写进 error |
+| saveDialog | platform/win32 | 完成（V4 已验收）：`choosePngSavePath(owner, path, canceled, error)`；`IFileSaveDialog`：仅 `PNG 图片 (*.png)` 过滤、默认扩展 `png`、标题「保存截图」、默认名 `shotmark-yyyyMMdd-HHmmss.png`、起始 `FOLDERID_Pictures`；`ERROR_CANCELLED` → `canceled=true`，其余失败填 error |
+| app（V4 增量，已验收） | platform/win32 | `performCopy(hwnd)`：`g_overlay.cropSelection()` → `writeImageToClipboard` → 成功 `cancelOverlay`（清空隐藏）；失败 `MessageBox` 且覆盖层不动。`performSave(hwnd)`：先裁出 `CroppedImage` → `cancelOverlay` 退出截图 → `choosePngSavePath`（取消直接留后台）→ `savePng`（失败 MessageBox）。`WM_LBUTTONDOWN` 先看 `onMouseDown` 返回的 `ToolbarAction`（Copy/Save 触发对应流程），不是按钮且 `isInteracting()` 才 `SetCapture`；`WM_MOUSEMOVE` 只要 `onMouseMove` 返回 true 就 `InvalidateRect`（悬停工具条按钮也会重绘） |
 | autostart | platform/win32 | 完成：`syncAutostart(bool)` 写/删 `HKCU\...\Run` 的 `Shotmark` 值（带引号 exe 全路径），`GetModuleFileNameW` + `RegCreateKeyExW/RegSetValueExW/RegDeleteValueW`；app 启动时与值变化时调用 |
 | 热键轮询热重载 | platform/win32 | 完成：`SetTimer` 1000ms；非规范/非法值由 app 写回（`hotkey` → 默认、`autostart` → `true`/`false` 规范文本）；注册失败静默（D1） |
 
 ## 下一步
 
 - **M1 完成**，全部验收通过：V1（`71bba2c`，CI success）、V1 增量 config/热重载/自启（`c97afa7`）、V2（2026-12-29 用户验收；含 Mindustry 独占全屏通过：仅指针帧黑屏修复 + 显示时 `SetWindowPos(HWND_TOPMOST)`/`BringWindowToTop` 重新置顶）
-- V2 已提交 `6e07fea feat: 完成抓屏冻结与全屏变暗覆盖层`；之后的 DECISIONS/STATE 文档改动与 V3 代码（selection、overlay、app、CMake、测试）均尚未提交，由用户提交
-- **M2 的 V3 框选交互 2026-12-30 真机验收通过**，下一步做 **V4 工具条 + 输出**：V4-1 选区像素裁切纯逻辑（core，用户实现，AI 补测试）→ V4-2 工具条自绘（Direct2D，全图标按钮，定位按 U9）→ V4-3 输出三模块 `clipboard`/`pngEncoder`/`saveDialog`（A6）→ V4-4 复制/保存流程接线（点保存即退出截图，R7；失败 MessageBox，R9）→ V4-5 构建 + 测试 → V4-6 真机验收
+- V2 已提交 `6e07fea feat: 完成抓屏冻结与全屏变暗覆盖层`；之后的 DECISIONS/STATE 文档改动与 V3/V4 代码（selection、imageCrop、overlay、app、clipboard、pngEncoder、saveDialog、CMake、测试）由用户提交
+- **M2 基本可用完成**：V3（2026-12-30 验收）、V4（2026-12-30 验收，图标顺序已调整为从右向左）均通过；`build.bat test` 全绿（218 断言/26 用例）。下一步 **M3 功能齐全：标注**：先和用户定标注工具清单与交互（U4 在工具条留有 156px 预留空白），再做标注数据结构/绘制/命中/输入（文字用 DirectWrite，马赛克等）与输出合成
 
 ## 工作约定
 
@@ -112,6 +117,7 @@ V3 已通过，V4 通过 = 基本可使用。
 - **工具条图标具体样式**：按钮已定全用图标（U9），具体图标 V4 实现时再定。
 - **标注工具清单**：M3 再定。
 - **发布形态**：M4 再定。
+- **点选窗口自动生成选区**：已定放到 M3 之后做，M2 不动（悬停高亮 + 单击选中窗口边界，思路见 `DECISIONS.md` U10）。
 
 ## 已知限制（M1 验收时确认）
 

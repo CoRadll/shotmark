@@ -10,8 +10,11 @@
 
 #include "shotmark/core/hotkey.hpp"
 #include "shotmark/platform/win32/autostart.hpp"
+#include "shotmark/platform/win32/clipboard.hpp"
 #include "shotmark/platform/win32/config.hpp"
 #include "shotmark/platform/win32/overlay.hpp"
+#include "shotmark/platform/win32/pngEncoder.hpp"
+#include "shotmark/platform/win32/saveDialog.hpp"
 #include "shotmark/platform/win32/singleInstance.hpp"
 #include "shotmark/platform/win32/window.hpp"
 
@@ -52,6 +55,52 @@ void cancelOverlay(HWND hwnd)
 	}
 	g_overlay.clear();
 	ShowWindow(hwnd, SW_HIDE);
+}
+
+void showError(HWND hwnd, const std::wstring& message)
+{
+	MessageBoxW(hwnd, message.c_str(), L"Shotmark", MB_OK | MB_ICONERROR);
+}
+
+// 复制：裁出选区像素 → 写剪贴板 → 成功即退出覆盖层；失败 MessageBox，覆盖层保持原状（R9）。
+void performCopy(HWND hwnd)
+{
+	const core::CroppedImage image = g_overlay.cropSelection();
+	if (image.pixels.empty()) {
+		showError(hwnd, L"复制失败：没有可用的选区图像。");
+		return;
+	}
+	std::wstring error;
+	if (!writeImageToClipboard(hwnd, image, error)) {
+		showError(hwnd, error.empty() ? L"复制失败：无法写入剪贴板。" : error);
+		return;
+	}
+	cancelOverlay(hwnd);
+}
+
+// 保存：裁出选区像素 → 先清空并隐藏覆盖层退出截图（R7）→ 弹系统保存对话框 → WIC 写 PNG。
+// 用户取消、保存失败都留在后台；失败用 MessageBox 提示（R9）。
+void performSave(HWND hwnd)
+{
+	const core::CroppedImage image = g_overlay.cropSelection();
+	if (image.pixels.empty()) {
+		showError(hwnd, L"保存失败：没有可用的选区图像。");
+		return;
+	}
+	cancelOverlay(hwnd);
+
+	std::wstring path;
+	std::wstring error;
+	bool canceled = false;
+	if (!choosePngSavePath(hwnd, path, canceled, error)) {
+		if (!canceled) {
+			showError(hwnd, error.empty() ? L"保存失败：无法打开保存对话框。" : error);
+		}
+		return;
+	}
+	if (!savePng(path, image, error)) {
+		showError(hwnd, error.empty() ? L"保存失败：无法写入文件。" : error);
+	}
 }
 
 // Direct2D 需要 COM 初始化；进入 runApp 时初始化，离开时自动反初始化。
@@ -176,15 +225,20 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 	}
 	case WM_LBUTTONDOWN:
 		if (IsWindowVisible(hwnd)) {
-			SetCapture(hwnd);
-			g_overlay.onMouseDown(mousePointFromLParam(lParam));
-			InvalidateRect(hwnd, nullptr, FALSE);
+			const ToolbarAction action = g_overlay.onMouseDown(mousePointFromLParam(lParam));
+			if (action == ToolbarAction::Copy) {
+				performCopy(hwnd);
+			} else if (action == ToolbarAction::Save) {
+				performSave(hwnd);
+			} else if (g_overlay.isInteracting()) {
+				SetCapture(hwnd);
+				InvalidateRect(hwnd, nullptr, FALSE);
+			}
 		}
 		return 0;
 	case WM_MOUSEMOVE:
 		if (IsWindowVisible(hwnd)) {
-			if (GetCapture() == hwnd) {
-				g_overlay.onMouseMove(mousePointFromLParam(lParam));
+			if (g_overlay.onMouseMove(mousePointFromLParam(lParam))) {
 				InvalidateRect(hwnd, nullptr, FALSE);
 			}
 			updateOverlayCursor(hwnd);

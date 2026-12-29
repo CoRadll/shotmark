@@ -4,6 +4,7 @@
 #include <d2d1helper.h>
 #include <dwrite.h>
 
+#include <algorithm>
 #include <cwchar>
 
 namespace shotmark::platform::win32 {
@@ -27,6 +28,88 @@ const D2D1_COLOR_F kHintBackgroundColor = D2D1::ColorF(0x000000, 0.78f);
 const D2D1_COLOR_F kHintTextColor = D2D1::ColorF(0xFFFFFF);
 const D2D1_COLOR_F kHintSettledBackgroundColor = D2D1::ColorF(0xFFFFFF);
 const D2D1_COLOR_F kHintSettledTextColor = D2D1::ColorF(0x000000);
+
+// ---- 工具条（V4，U9）：视觉与布局参数 ----
+constexpr int kToolbarHeight = 36;
+constexpr int kToolbarPaddingX = 6;
+constexpr int kToolbarButtonSize = 28;
+constexpr int kToolbarButtonGap = 2;
+constexpr int kToolbarSeparatorMargin = 5;
+constexpr int kToolbarSeparatorWidth = 1;
+constexpr int kToolbarReservedWidth = 156;  // 给 M3 标注按钮预留的空间
+constexpr int kToolbarGap = 8;              // 工具条与选区底边的间隔
+constexpr int kToolbarWidth =
+	kToolbarPaddingX * 2 + kToolbarButtonSize * 2 + kToolbarButtonGap +
+	kToolbarSeparatorMargin * 2 + kToolbarSeparatorWidth + kToolbarReservedWidth;
+constexpr float kToolbarCornerRadius = 6.0f;
+constexpr float kToolbarButtonCornerRadius = 4.0f;
+constexpr float kIconStrokeWidth = 2.2f;
+
+const D2D1_COLOR_F kToolbarBackgroundColor = D2D1::ColorF(0x1F1F1F, 0.95f);
+const D2D1_COLOR_F kToolbarHoverColor = D2D1::ColorF(0x3A3A3A, 1.0f);
+const D2D1_COLOR_F kToolbarSeparatorColor = D2D1::ColorF(0x555555);
+const D2D1_COLOR_F kCopyIconColor = D2D1::ColorF(0x34C759);
+const D2D1_COLOR_F kSaveIconColor = D2D1::ColorF(0xFFFFFF);
+
+struct ToolbarGeometry {
+	core::Rect bar;
+	core::Rect copyButton;
+	core::Rect saveButton;
+};
+
+bool rectContains(const core::Rect& r, core::Point p)
+{
+	return p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom;
+}
+
+// U9 定位：右端对齐选区右边缘向左延伸，越左顶到屏幕左边；默认在选区下方，越下顶到屏幕下边。
+ToolbarGeometry computeToolbar(const core::Rect& selection, int screenWidth, int screenHeight)
+{
+	const int maxBarX = std::max(0, screenWidth - kToolbarWidth);
+	const int barX = std::clamp(selection.right - kToolbarWidth, 0, maxBarX);
+	const int maxBarY = std::max(0, screenHeight - kToolbarHeight);
+	const int barY = std::clamp(selection.bottom + kToolbarGap, 0, maxBarY);
+	const int buttonY = barY + (kToolbarHeight - kToolbarButtonSize) / 2;
+	// 图标从右向左排：最右是复制，往左依次是保存、分隔线、标注预留区。
+	const int copyX = barX + kToolbarWidth - kToolbarPaddingX - kToolbarButtonSize;
+	const int saveX = copyX - kToolbarButtonGap - kToolbarButtonSize;
+	return ToolbarGeometry{
+		core::Rect{barX, barY, barX + kToolbarWidth, barY + kToolbarHeight},
+		core::Rect{copyX, buttonY, copyX + kToolbarButtonSize, buttonY + kToolbarButtonSize},
+		core::Rect{saveX, buttonY, saveX + kToolbarButtonSize, buttonY + kToolbarButtonSize},
+	};
+}
+
+D2D1_RECT_F toRectF(const core::Rect& r)
+{
+	return D2D1::RectF(
+		static_cast<float>(r.left), static_cast<float>(r.top),
+		static_cast<float>(r.right), static_cast<float>(r.bottom));
+}
+
+// 复制图标：绿色勾。
+void drawCopyIcon(ID2D1RenderTarget* target, const D2D1_RECT_F& button, ID2D1SolidColorBrush* brush)
+{
+	const float cx = (button.left + button.right) / 2.0f;
+	const float cy = (button.top + button.bottom) / 2.0f;
+	target->DrawLine(
+		D2D1::Point2F(cx - 5.0f, cy + 0.5f), D2D1::Point2F(cx - 1.5f, cy + 4.0f), brush, kIconStrokeWidth);
+	target->DrawLine(
+		D2D1::Point2F(cx - 1.5f, cy + 4.0f), D2D1::Point2F(cx + 5.5f, cy - 4.0f), brush, kIconStrokeWidth);
+}
+
+// 保存图标：向下箭头进托盘。
+void drawSaveIcon(ID2D1RenderTarget* target, const D2D1_RECT_F& button, ID2D1SolidColorBrush* brush)
+{
+	const float cx = (button.left + button.right) / 2.0f;
+	const float cy = (button.top + button.bottom) / 2.0f;
+	target->DrawLine(D2D1::Point2F(cx, cy - 6.5f), D2D1::Point2F(cx, cy + 1.0f), brush, kIconStrokeWidth);
+	target->DrawLine(D2D1::Point2F(cx - 3.8f, cy - 2.6f), D2D1::Point2F(cx, cy + 1.0f), brush, kIconStrokeWidth);
+	target->DrawLine(D2D1::Point2F(cx + 3.8f, cy - 2.6f), D2D1::Point2F(cx, cy + 1.0f), brush, kIconStrokeWidth);
+	target->DrawLine(D2D1::Point2F(cx - 6.0f, cy + 2.6f), D2D1::Point2F(cx - 6.0f, cy + 5.6f), brush, kIconStrokeWidth);
+	target->DrawLine(D2D1::Point2F(cx - 6.0f, cy + 5.6f), D2D1::Point2F(cx + 6.0f, cy + 5.6f), brush, kIconStrokeWidth);
+	target->DrawLine(D2D1::Point2F(cx + 6.0f, cy + 5.6f), D2D1::Point2F(cx + 6.0f, cy + 2.6f), brush, kIconStrokeWidth);
+}
 
 HCURSOR cursorForTarget(core::HitTarget target)
 {
@@ -101,6 +184,7 @@ void Overlay::resetInteraction()
 	dragStart_ = {};
 	dragOrigin_ = {};
 	handle_ = core::HitTarget::None;
+	hovered_ = ToolbarAction::None;
 }
 
 void Overlay::updateSelection(core::Point p)
@@ -133,25 +217,56 @@ void Overlay::updateSelection(core::Point p)
 	}
 }
 
-void Overlay::onMouseDown(core::Point p)
+ToolbarAction Overlay::toolbarButtonAt(core::Point p) const
+{
+	if (!capture_.valid() || !hasSelection_ || mode_ != DragMode::None) {
+		return ToolbarAction::None;
+	}
+	const ToolbarGeometry g = computeToolbar(selection_, capture_.width(), capture_.height());
+	if (rectContains(g.copyButton, p)) {
+		return ToolbarAction::Copy;
+	}
+	if (rectContains(g.saveButton, p)) {
+		return ToolbarAction::Save;
+	}
+	return ToolbarAction::None;
+}
+
+bool Overlay::pointInToolbar(core::Point p) const
+{
+	if (!capture_.valid() || !hasSelection_ || mode_ != DragMode::None) {
+		return false;
+	}
+	const ToolbarGeometry g = computeToolbar(selection_, capture_.width(), capture_.height());
+	return rectContains(g.bar, p);
+}
+
+ToolbarAction Overlay::onMouseDown(core::Point p)
 {
 	if (!capture_.valid() || mode_ != DragMode::None) {
-		return;
+		return ToolbarAction::None;
 	}
 	if (hasSelection_) {
+		if (pointInToolbar(p)) {
+			// 点在工具条上：按钮返回动作，其余空白（含预留区）吞掉不处理。
+			hovered_ = toolbarButtonAt(p);
+			return hovered_;
+		}
 		const core::HitTarget target = core::hitTestSelection(selection_, p, kHandleHitTolerance);
 		if (target == core::HitTarget::Inside) {
 			mode_ = DragMode::Moving;
 			dragStart_ = p;
 			dragOrigin_ = selection_;
-			return;
+			hovered_ = ToolbarAction::None;
+			return ToolbarAction::None;
 		}
 		if (target != core::HitTarget::None) {
 			mode_ = DragMode::Resizing;
 			handle_ = target;
 			dragStart_ = p;
 			dragOrigin_ = selection_;
-			return;
+			hovered_ = ToolbarAction::None;
+			return ToolbarAction::None;
 		}
 		// 点空白：丢弃旧选区，以该点为起点重新框选。
 	}
@@ -160,14 +275,22 @@ void Overlay::onMouseDown(core::Point p)
 	hasSelection_ = false;
 	selection_ = {};
 	handle_ = core::HitTarget::None;
+	hovered_ = ToolbarAction::None;
+	return ToolbarAction::None;
 }
 
-void Overlay::onMouseMove(core::Point p)
+bool Overlay::onMouseMove(core::Point p)
 {
-	if (mode_ == DragMode::None) {
-		return;
+	if (mode_ != DragMode::None) {
+		updateSelection(p);
+		return true;
 	}
-	updateSelection(p);
+	const ToolbarAction hovered = toolbarButtonAt(p);
+	if (hovered != hovered_) {
+		hovered_ = hovered;
+		return true;
+	}
+	return false;
 }
 
 void Overlay::onMouseUp(core::Point p)
@@ -185,6 +308,7 @@ void Overlay::onMouseUp(core::Point p)
 	}
 	mode_ = DragMode::None;
 	handle_ = core::HitTarget::None;
+	hovered_ = ToolbarAction::None;
 }
 
 HCURSOR Overlay::cursorAt(core::Point p) const
@@ -199,9 +323,26 @@ HCURSOR Overlay::cursorAt(core::Point p) const
 		return cursorForTarget(core::HitTarget::None);
 	}
 	if (hasSelection_) {
+		if (pointInToolbar(p)) {
+			return LoadCursorW(
+				nullptr, toolbarButtonAt(p) != ToolbarAction::None ? IDC_HAND : IDC_ARROW);
+		}
 		return cursorForTarget(core::hitTestSelection(selection_, p, kHandleHitTolerance));
 	}
 	return cursorForTarget(core::HitTarget::None);
+}
+
+core::CroppedImage Overlay::cropSelection() const
+{
+	if (!capture_.valid() || !hasSelection_ || !core::isValidSelection(selection_)) {
+		return {};
+	}
+	const core::ImageView source{
+		static_cast<const unsigned char*>(capture_.pixels()),
+		capture_.width(),
+		capture_.height(),
+		capture_.pitch()};
+	return core::cropSelection(source, selection_);
 }
 
 void Overlay::paint()
@@ -337,6 +478,54 @@ void Overlay::paint()
 					}
 				}
 				layout->Release();
+			}
+		}
+
+		// V4 工具条：只在选区落定（非拖拽中）时显示。
+		if (mode_ == DragMode::None) {
+			const ToolbarGeometry g = computeToolbar(selection_, capture_.width(), capture_.height());
+			ID2D1SolidColorBrush* barBrush = nullptr;
+			if (SUCCEEDED(renderTarget_->CreateSolidColorBrush(kToolbarBackgroundColor, &barBrush))) {
+				renderTarget_->FillRoundedRectangle(
+					D2D1::RoundedRect(toRectF(g.bar), kToolbarCornerRadius, kToolbarCornerRadius), barBrush);
+				barBrush->Release();
+			}
+
+			// 按钮悬停高亮。
+			if (hovered_ != ToolbarAction::None) {
+				const core::Rect& buttonRect = (hovered_ == ToolbarAction::Copy) ? g.copyButton : g.saveButton;
+				ID2D1SolidColorBrush* hoverBrush = nullptr;
+				if (SUCCEEDED(renderTarget_->CreateSolidColorBrush(kToolbarHoverColor, &hoverBrush))) {
+					renderTarget_->FillRoundedRectangle(
+						D2D1::RoundedRect(
+							toRectF(buttonRect), kToolbarButtonCornerRadius, kToolbarButtonCornerRadius),
+						hoverBrush);
+					hoverBrush->Release();
+				}
+			}
+
+			// 分隔线 + 右侧标注预留区（当前留空）。
+			const float separatorX = static_cast<float>(g.saveButton.left - kToolbarSeparatorMargin) -
+				static_cast<float>(kToolbarSeparatorWidth) / 2.0f;
+			ID2D1SolidColorBrush* separatorBrush = nullptr;
+			if (SUCCEEDED(renderTarget_->CreateSolidColorBrush(kToolbarSeparatorColor, &separatorBrush))) {
+				renderTarget_->DrawLine(
+					D2D1::Point2F(separatorX, static_cast<float>(g.bar.top) + 8.0f),
+					D2D1::Point2F(separatorX, static_cast<float>(g.bar.bottom) - 8.0f),
+					separatorBrush, static_cast<float>(kToolbarSeparatorWidth));
+				separatorBrush->Release();
+			}
+
+			// 图标：复制 = 绿色勾；保存 = 白色向下箭头进托盘。
+			ID2D1SolidColorBrush* copyBrush = nullptr;
+			if (SUCCEEDED(renderTarget_->CreateSolidColorBrush(kCopyIconColor, &copyBrush))) {
+				drawCopyIcon(renderTarget_, toRectF(g.copyButton), copyBrush);
+				copyBrush->Release();
+			}
+			ID2D1SolidColorBrush* saveBrush = nullptr;
+			if (SUCCEEDED(renderTarget_->CreateSolidColorBrush(kSaveIconColor, &saveBrush))) {
+				drawSaveIcon(renderTarget_, toRectF(g.saveButton), saveBrush);
+				saveBrush->Release();
 			}
 		}
 	}
