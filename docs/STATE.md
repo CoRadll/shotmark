@@ -97,12 +97,17 @@ V3、V4 均通过，**M2 完成**（基本可使用）。
 | app（V4 增量，已验收） | platform/win32 | `performCopy(hwnd)`：`g_overlay.cropSelection()` → `writeImageToClipboard` → 成功 `cancelOverlay`（清空隐藏）；失败 `MessageBox` 且覆盖层不动。`performSave(hwnd)`：先裁出 `CroppedImage` → `cancelOverlay` 退出截图 → `choosePngSavePath`（取消直接留后台）→ `savePng`（失败 MessageBox）。`WM_LBUTTONDOWN` 先看 `onMouseDown` 返回的 `ToolbarAction`（Copy/Save 触发对应流程），不是按钮且 `isInteracting()` 才 `SetCapture`；`WM_MOUSEMOVE` 只要 `onMouseMove` 返回 true 就 `InvalidateRect`（悬停工具条按钮也会重绘） |
 | autostart | platform/win32 | 完成：`syncAutostart(bool)` 写/删 `HKCU\...\Run` 的 `Shotmark` 值（带引号 exe 全路径），`GetModuleFileNameW` + `RegCreateKeyExW/RegSetValueExW/RegDeleteValueW`；app 启动时与值变化时调用 |
 | 热键轮询热重载 | platform/win32 | 完成：`SetTimer` 1000ms；非规范/非法值由 app 写回（`hotkey` → 默认、`autostart` → `true`/`false` 规范文本）；注册失败静默（D1） |
+| annotation | core | 完成（M3 第 1 步，AI）：`Annotation`（六种类型、颜色、原始几何）、`AnnotationList`（`add`/`undo`/`clear`/`items`/`translateAll` 等）、调色板 6 色常量、`clampRectToSelection`/`normalizeAndClampRect`/`clampPointToSelection`/`normalizeNewlines`；`tests/test_annotation.cpp` 的 `[annotation]` 8 用例 86 断言全绿 |
+| arrow | core | 完成（M3 第 1 步，用户实现）：`arrowHeadPoints(tip, tail, headLength, headWidth)` 返回两翼点（顺序无关）；零长度/非正参数返回空，短箭头头长收缩到 `min(headLength, L)`，翼点 `std::lround` 取整；`[arrow]` 4 用例 9 断言全绿 |
+| mosaic | core | 完成（M3 第 1 步，用户实现）：`pixelateRegion(image, region, blockSize)` 校验空图/宽高<=0/blockSize<=0/空 region，把 region 裁剪到图像范围后按 `blockSize×blockSize` 分块（块从裁剪后区域左上角对齐、不跨区域边界），每块 B/G/R/A 四通道分别整数平均（向下取整）后写回；内部 `pixelateBlock` 辅助函数；`[mosaic]` 7 用例 138 断言全绿 |
 
 ## 下一步
 
 - **M1 完成**，全部验收通过：V1（`71bba2c`，CI success）、V1 增量 config/热重载/自启（`c97afa7`）、V2（2026-12-29 用户验收；含 Mindustry 独占全屏通过：仅指针帧黑屏修复 + 显示时 `SetWindowPos(HWND_TOPMOST)`/`BringWindowToTop` 重新置顶）
 - V2 已提交 `6e07fea feat: 完成抓屏冻结与全屏变暗覆盖层`；之后的 DECISIONS/STATE 文档改动与 V3/V4 代码（selection、imageCrop、overlay、app、clipboard、pngEncoder、saveDialog、CMake、测试）由用户提交
-- **M2 基本可用完成**：V3（2026-12-30 验收）、V4（2026-12-30 验收，图标顺序已调整为从右向左）均通过；`build.bat test` 全绿（218 断言/26 用例）。下一步 **M3 功能齐全：标注**：先和用户定标注工具清单与交互（U4 在工具条留有 156px 预留空白），再做标注数据结构/绘制/命中/输入（文字用 DirectWrite，马赛克等）与输出合成
+- **M2 基本可用完成**：V3（2026-12-30 验收）、V4（2026-12-30 验收，图标顺序已调整为从右向左）均通过；当时 `build.bat test` 全绿（218 断言/26 用例）。
+- **M3 方案已定**（2026-12-30，见 U11 / A7 / R10）：六种工具（矩形、椭圆、箭头、画笔、文字、马赛克）+ 弹出式 6 色调色板（默认红）+ 工具条撤销按钮与 `Ctrl+Z`（多步撤销，不做重做）+ 固定线宽/字号/箭头/马赛克参数；文字 Enter 换行、点空白完成；复制/保存用 WIC 渲染目标合成全部标注。选区整体移动时标注同步平移（绝对坐标 + `translateAll`），调整选区大小时不缩放、超出部分裁剪。
+- **M3 第 1 步完成**（2026-12-31）：core 标注模型/列表/几何辅助（AI）+ `arrowHeadPoints`、`pixelateRegion`（用户实现）全部就绪，`build.bat test` 全绿（45 用例 451 断言：`[annotation]` 8 用例 86 断言、`[arrow]` 4 用例 9 断言、`[mosaic]` 7 用例 138 断言 + 原有测试）。下一步做第 2 步：标注绘制（共享 D2D 绘制函数）+ WIC 位图渲染目标输出合成。
 
 ## 工作约定
 

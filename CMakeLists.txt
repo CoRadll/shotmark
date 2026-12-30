@@ -12,8 +12,11 @@ set(SHOTMARK_WARN_FLAGS /Zc:__cplusplus /permissive- /W4 /utf-8)
 
 # ---------- core 静态库 ----------
 add_library(shotmark_core STATIC
+	src/core/annotation.cpp
+	src/core/arrow.cpp
 	src/core/imageCrop.cpp
 	src/core/hotkey.cpp
+	src/core/mosaic.cpp
 	src/core/selection.cpp)
 
 target_include_directories(shotmark_core PUBLIC include)
@@ -63,6 +66,7 @@ endif()
 # ---------- 测试 ----------
 add_executable(shotmark_tests
 	external/catch2/catch_amalgamated.cpp
+	tests/test_annotation.cpp
 	tests/test_imageCrop.cpp
 	tests/test_hotkey.cpp
 	tests/test_selection.cpp)
