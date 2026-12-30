@@ -3,9 +3,13 @@
 #include <d2d1.h>
 #include <d2d1helper.h>
 #include <dwrite.h>
+#include <wincodec.h>
+#include <wrl/client.h>
 
 #include <algorithm>
 #include <cwchar>
+
+#include "shotmark/platform/win32/annotationRenderer.hpp"
 
 namespace shotmark::platform::win32 {
 namespace {
@@ -157,6 +161,7 @@ bool Overlay::capture(HWND hwnd)
 {
 	hwnd_ = hwnd;
 	resetInteraction();
+	annotations_.clear();
 	releaseBitmap();
 	capture_.release();
 
@@ -174,6 +179,7 @@ void Overlay::clear()
 	releaseBitmap();
 	capture_.release();
 	resetInteraction();
+	annotations_.clear();
 }
 
 void Overlay::resetInteraction()
@@ -337,12 +343,84 @@ core::CroppedImage Overlay::cropSelection() const
 	if (!capture_.valid() || !hasSelection_ || !core::isValidSelection(selection_)) {
 		return {};
 	}
+	if (factory_ == nullptr) {
+		return {};
+	}
+	const int width = selection_.right - selection_.left;
+	const int height = selection_.bottom - selection_.top;
+	if (width <= 0 || height <= 0) {
+		return {};
+	}
+
+	using Microsoft::WRL::ComPtr;
 	const core::ImageView source{
 		static_cast<const unsigned char*>(capture_.pixels()),
 		capture_.width(),
 		capture_.height(),
 		capture_.pitch()};
-	return core::cropSelection(source, selection_);
+
+	// 输出合成（R10）：冻结原图 + 标注画到 WIC 位图渲染目标，再按选区尺寸拷出像素。
+	ComPtr<IWICImagingFactory> wicFactory;
+	HRESULT hr = CoCreateInstance(
+		CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+		IID_PPV_ARGS(wicFactory.GetAddressOf()));
+	if (FAILED(hr)) {
+		return {};
+	}
+	ComPtr<IWICBitmap> wicBitmap;
+	hr = wicFactory->CreateBitmap(
+		static_cast<UINT>(width), static_cast<UINT>(height),
+		GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, wicBitmap.GetAddressOf());
+	if (FAILED(hr)) {
+		return {};
+	}
+	const D2D1_RENDER_TARGET_PROPERTIES rtProps = D2D1::RenderTargetProperties(
+		D2D1_RENDER_TARGET_TYPE_DEFAULT,
+		D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
+		96.0f, 96.0f);
+	ComPtr<ID2D1RenderTarget> target;
+	hr = factory_->CreateWicBitmapRenderTarget(wicBitmap.Get(), rtProps, target.GetAddressOf());
+	if (FAILED(hr)) {
+		return {};
+	}
+
+	// 抓屏像素 alpha 可能不是 255（GDI 回退），按不透明画到目标上。
+	const D2D1_BITMAP_PROPERTIES baseProps = D2D1::BitmapProperties(
+		D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), 96.0f, 96.0f);
+	ComPtr<ID2D1Bitmap> baseBitmap;
+	hr = target->CreateBitmap(
+		D2D1::SizeU(static_cast<UINT32>(capture_.width()), static_cast<UINT32>(capture_.height())),
+		capture_.pixels(), capture_.pitch(), baseProps, baseBitmap.GetAddressOf());
+	if (FAILED(hr)) {
+		return {};
+	}
+
+	target->BeginDraw();
+	target->SetTransform(D2D1::Matrix3x2F::Translation(
+		-static_cast<float>(selection_.left), -static_cast<float>(selection_.top)));
+	target->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 1.0f));
+	target->DrawBitmap(
+		baseBitmap.Get(),
+		D2D1::RectF(0.0f, 0.0f, static_cast<float>(capture_.width()), static_cast<float>(capture_.height())),
+		1.0f, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+	drawAnnotations(target.Get(), annotations_.items(), source);
+	hr = target->EndDraw();
+	if (FAILED(hr)) {
+		return {};
+	}
+
+	core::CroppedImage result;
+	result.width = width;
+	result.height = height;
+	result.pixels.resize(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4u);
+	const WICRect copyRect{0, 0, width, height};
+	hr = wicBitmap->CopyPixels(
+		&copyRect, static_cast<UINT>(width) * 4u,
+		static_cast<UINT>(result.pixels.size()), result.pixels.data());
+	if (FAILED(hr)) {
+		return {};
+	}
+	return result;
 }
 
 void Overlay::paint()
@@ -383,6 +461,14 @@ void Overlay::paint()
 		// 选区内恢复原始亮度：裁剪到选区后把冻结原图再画一遍。
 		renderTarget_->PushAxisAlignedClip(sel, D2D1_ANTIALIAS_MODE_ALIASED);
 		renderTarget_->DrawBitmap(bitmap_, full, 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+		{
+			const core::ImageView source{
+				static_cast<const unsigned char*>(capture_.pixels()),
+				capture_.width(),
+				capture_.height(),
+				capture_.pitch()};
+			drawAnnotations(renderTarget_, annotations_.items(), source);
+		}
 		renderTarget_->PopAxisAlignedClip();
 
 		ID2D1SolidColorBrush* borderBrush = nullptr;

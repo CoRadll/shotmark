@@ -29,6 +29,7 @@ endif()
 add_executable(shotmark
 	src/main.cpp
 	src/platform/win32/app.cpp
+	src/platform/win32/annotationRenderer.cpp
 	src/platform/win32/autostart.cpp
 	src/platform/win32/clipboard.cpp
 	src/platform/win32/config.cpp

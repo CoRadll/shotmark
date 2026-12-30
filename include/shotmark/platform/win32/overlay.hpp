@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include "shotmark/core/annotation.hpp"
 #include "shotmark/core/imageCrop.hpp"
 #include "shotmark/core/selection.hpp"
 #include "shotmark/platform/win32/screenCapture.hpp"
@@ -80,6 +81,9 @@ private:
 	core::Rect dragOrigin_{};   // 按下时的选区（移动/调整用）
 	core::HitTarget handle_ = core::HitTarget::None;
 	ToolbarAction hovered_ = ToolbarAction::None;  // 当前悬停的工具条按钮
+
+	// M3：已落定的标注（新截图开始时清空；绘制与输出合成共用这一份）。
+	core::AnnotationList annotations_;
 };
 
 }  // namespace shotmark::platform::win32

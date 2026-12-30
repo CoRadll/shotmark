@@ -100,6 +100,8 @@ V3、V4 均通过，**M2 完成**（基本可使用）。
 | annotation | core | 完成（M3 第 1 步，AI）：`Annotation`（六种类型、颜色、原始几何）、`AnnotationList`（`add`/`undo`/`clear`/`items`/`translateAll` 等）、调色板 6 色常量、`clampRectToSelection`/`normalizeAndClampRect`/`clampPointToSelection`/`normalizeNewlines`；`tests/test_annotation.cpp` 的 `[annotation]` 8 用例 86 断言全绿 |
 | arrow | core | 完成（M3 第 1 步，用户实现）：`arrowHeadPoints(tip, tail, headLength, headWidth)` 返回两翼点（顺序无关）；零长度/非正参数返回空，短箭头头长收缩到 `min(headLength, L)`，翼点 `std::lround` 取整；`[arrow]` 4 用例 9 断言全绿 |
 | mosaic | core | 完成（M3 第 1 步，用户实现）：`pixelateRegion(image, region, blockSize)` 校验空图/宽高<=0/blockSize<=0/空 region，把 region 裁剪到图像范围后按 `blockSize×blockSize` 分块（块从裁剪后区域左上角对齐、不跨区域边界），每块 B/G/R/A 四通道分别整数平均（向下取整）后写回；内部 `pixelateBlock` 辅助函数；`[mosaic]` 7 用例 138 断言全绿 |
+| annotationRenderer | platform/win32 | 完成（M3 第 2 步，AI）：`drawAnnotations(target, annotations, source)` 把六种标注按顺序画到任意 D2D 渲染目标；固定视觉参数常量放在 `annotationRenderer.hpp`（线宽 3、字号 20 微软雅黑、箭头 headLength/headWidth 12/12、马赛克块 12）；矩形/椭圆描边、箭头（`arrowHeadPoints` 翼点 + 实心三角）、画笔（折线/单点，圆头圆角）、文字（DirectWrite、不自动换行，资源失败跳过文字）、马赛克（`cropSelection` 取整屏原图区域 → 副本 `pixelateRegion` → 位图画回）；不修改冻结原图 |
+| overlay（M3 第 2 步增量） | platform/win32 | `cropSelection()` 改为输出合成：WIC 位图渲染目标（`32bppPBGRA`，96 DPI）+ 整屏原图位图 + `drawAnnotations`，变换平移 `-selection.left/-selection.top` 后按选区尺寸拷出像素 → 复制/保存自动带标注；`paint()` 在选区裁剪内、恢复原图后调用 `drawAnnotations`；新增成员 `AnnotationList annotations_`，`capture()`/`clear()` 时清空 |
 
 ## 下一步
 
@@ -108,6 +110,7 @@ V3、V4 均通过，**M2 完成**（基本可使用）。
 - **M2 基本可用完成**：V3（2026-12-30 验收）、V4（2026-12-30 验收，图标顺序已调整为从右向左）均通过；当时 `build.bat test` 全绿（218 断言/26 用例）。
 - **M3 方案已定**（2026-12-30，见 U11 / A7 / R10）：六种工具（矩形、椭圆、箭头、画笔、文字、马赛克）+ 弹出式 6 色调色板（默认红）+ 工具条撤销按钮与 `Ctrl+Z`（多步撤销，不做重做）+ 固定线宽/字号/箭头/马赛克参数；文字 Enter 换行、点空白完成；复制/保存用 WIC 渲染目标合成全部标注。选区整体移动时标注同步平移（绝对坐标 + `translateAll`），调整选区大小时不缩放、超出部分裁剪。
 - **M3 第 1 步完成**（2026-12-31）：core 标注模型/列表/几何辅助（AI）+ `arrowHeadPoints`、`pixelateRegion`（用户实现）全部就绪，`build.bat test` 全绿（45 用例 451 断言：`[annotation]` 8 用例 86 断言、`[arrow]` 4 用例 9 断言、`[mosaic]` 7 用例 138 断言 + 原有测试）。下一步做第 2 步：标注绘制（共享 D2D 绘制函数）+ WIC 位图渲染目标输出合成。
+- **M3 第 2 步完成**（2026-12-31）：新增 `annotationRenderer`（共享 D2D 标注绘制，六种类型），overlay 屏幕侧接入 + `cropSelection()` 改走 WIC 位图渲染目标合成；`build.bat test` 全绿（45 用例 451 断言）。本步没有交互入口、看不到画面上的标注，真机验收留到 V5；建议先热键→框选→复制/保存冒烟一次，确认旧输出经新合成路径仍正常。下一步第 3 步：工具条改造（六工具 + 撤销 + 颜色按钮 + 弹出调色板）、工具激活/取消、拖拽绘制状态机（矩形/椭圆/箭头/画笔）、撤销按钮 + `Ctrl+Z`、选区移动时 `translateAll`、V5 真机验收。
 
 ## 工作约定
 
