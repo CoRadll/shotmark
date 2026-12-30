@@ -215,6 +215,13 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 		return DefWindowProcW(hwnd, message, wParam, lParam);
 	case WM_ERASEBKGND:
 		return 1;  // 覆盖层内容由 Direct2D 绘制，不让系统擦背景
+	case WM_CTLCOLOREDIT: {
+		LRESULT result = 0;
+		if (g_overlay.handleCtlColorEdit(wParam, lParam, result)) {
+			return result;
+		}
+		return DefWindowProcW(hwnd, message, wParam, lParam);
+	}
 	case WM_PAINT:
 	{
 		PAINTSTRUCT ps{};
@@ -230,8 +237,13 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 				performCopy(hwnd);
 			} else if (action == ToolbarAction::Save) {
 				performSave(hwnd);
+			} else if (action == ToolbarAction::Close) {
+				cancelOverlay(hwnd);
 			} else if (g_overlay.isInteracting()) {
 				SetCapture(hwnd);
+			}
+			// 工具切换、调色板、撤销、清空等都会改覆盖层状态，统一重绘。
+			if (IsWindowVisible(hwnd)) {
 				InvalidateRect(hwnd, nullptr, FALSE);
 			}
 		}
@@ -264,7 +276,17 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 		return DefWindowProcW(hwnd, message, wParam, lParam);
 	case WM_KEYDOWN:
 		if (wParam == VK_ESCAPE) {
+			if (IsWindowVisible(hwnd) && g_overlay.cancelActiveTool()) {
+				InvalidateRect(hwnd, nullptr, FALSE);
+				return 0;
+			}
 			cancelOverlay(hwnd);
+			return 0;
+		}
+		if (wParam == 'Z' && (GetKeyState(VK_CONTROL) & 0x8000) != 0) {
+			if (IsWindowVisible(hwnd) && g_overlay.undoAnnotation()) {
+				InvalidateRect(hwnd, nullptr, FALSE);
+			}
 			return 0;
 		}
 		return DefWindowProcW(hwnd, message, wParam, lParam);

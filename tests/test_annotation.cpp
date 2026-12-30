@@ -83,7 +83,7 @@ Pixel pixelAt(const CroppedImage& image, int x, int y)
 
 }  // namespace
 
-TEST_CASE("调色板: 六色不透明且互不相同，默认色为红", "[annotation]")
+TEST_CASE("调色板: 六色不透明且互不相同，默认色为白", "[annotation]")
 {
 	using namespace shotmark::core;
 	const Color colors[] = {kPaletteRed, kPaletteYellow, kPaletteGreen, kPaletteBlue, kPaletteWhite, kPaletteBlack};
@@ -95,7 +95,7 @@ TEST_CASE("调色板: 六色不透明且互不相同，默认色为红", "[annot
 
 	Annotation a{};
 	REQUIRE(a.kind == AnnotationKind::Rectangle);
-	REQUIRE(a.color == kPaletteRed);
+	REQUIRE(a.color == kPaletteWhite);
 	REQUIRE(a.rect == Rect{});
 	REQUIRE(a.points.empty());
 	REQUIRE(a.text.empty());

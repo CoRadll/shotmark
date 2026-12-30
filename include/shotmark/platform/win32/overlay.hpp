@@ -15,8 +15,22 @@ struct IDWriteTextFormat;
 
 namespace shotmark::platform::win32 {
 
-// 工具条按钮对应的动作（V4）。None 表示没有点中按钮。
-enum class ToolbarAction { None, Copy, Save };
+// 工具条按钮对应的动作/标识。None 表示没有点中按钮。
+enum class ToolbarAction {
+	None,
+	Copy,
+	Save,
+	Undo,
+	Color,
+	Rectangle,
+	Ellipse,
+	Arrow,
+	Brush,
+	Text,
+	Mosaic,
+	Trash,
+	Close,
+};
 
 // 覆盖层：冻结的整屏画面 + 整体变暗遮罩 + V3 选区交互与绘制。
 // V4 增加选区旁的图标工具条（复制/保存 + 标注预留区）。
@@ -51,9 +65,16 @@ public:
 	bool isInteracting() const noexcept { return mode_ != DragMode::None; }
 	// 把当前选区从冻结的整屏图里裁出来；无有效选区/裁切失败时返回空图。
 	core::CroppedImage cropSelection() const;
+	// M3：撤销最后一条已落定标注（Ctrl+Z）；拖拽中或空列表返回 false。
+	bool undoAnnotation();
+	// 工具激活时按 ESC 用：取消激活/取消文字输入与进行中的绘制，返回 true（不退出截图）；
+	// 没有激活的工具时返回 false（由调用方按原逻辑退出截图）。
+	bool cancelActiveTool();
+	// 文字输入子窗口（EDIT）的 WM_CTLCOLOREDIT：透明背景 + 文字用当前标注色。
+	bool handleCtlColorEdit(WPARAM wParam, LPARAM lParam, LRESULT& result);
 
 private:
-	enum class DragMode { None, Selecting, Moving, Resizing };
+	enum class DragMode { None, Selecting, Moving, Resizing, Drawing };
 
 	bool ensureRenderTarget();
 	bool ensureTextResources();
@@ -64,6 +85,12 @@ private:
 	void updateSelection(core::Point p);
 	ToolbarAction toolbarButtonAt(core::Point p) const;
 	bool pointInToolbar(core::Point p) const;
+	int paletteSwatchAt(core::Point p) const;
+	bool pointInPalette(core::Point p) const;
+	void updateAnnotationPreview(core::Point p);
+	void finishAnnotation(core::Point p);
+	bool startTextInput(core::Point anchor);
+	void finishTextInput(bool commit);
 
 	HWND hwnd_ = nullptr;
 	ID2D1Factory* factory_ = nullptr;
@@ -84,6 +111,19 @@ private:
 
 	// M3：已落定的标注（新截图开始时清空；绘制与输出合成共用这一份）。
 	core::AnnotationList annotations_;
+	// M3 当前绘制颜色（调色板默认白；调色板交互接入前先固定为白）。
+	core::Color currentColor_ = core::kPaletteWhite;
+	// M3 标注交互状态：当前激活的工具、调色板是否展开、拖拽中的预览。
+	ToolbarAction activeTool_ = ToolbarAction::None;
+	bool paletteOpen_ = false;
+	core::Point drawStart_{};       // 标注拖拽的按下点
+	core::Annotation preview_{};    // 拖拽中的预览标注（不入列表）
+	bool hasPreview_ = false;
+	// M3 文字输入：内嵌多行 EDIT 子窗口，接收中文 IME；点空白/提交时转成文字标注。
+	HWND editHwnd_ = nullptr;
+	HFONT editFont_ = nullptr;
+	core::Point textAnchor_{};
+	core::Color textColor_ = core::kPaletteWhite;
 };
 
 }  // namespace shotmark::platform::win32

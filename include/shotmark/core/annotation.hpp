@@ -40,7 +40,7 @@ enum class AnnotationKind {
 //   Mosaic              : rect（要打码的区域）；color 不用
 struct Annotation {
 	AnnotationKind kind = AnnotationKind::Rectangle;
-	Color color = kPaletteRed;
+	Color color = kPaletteWhite;
 	Rect rect{};
 	Point tail{};
 	Point tip{};
