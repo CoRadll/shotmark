@@ -91,6 +91,8 @@ private:
 	void finishAnnotation(core::Point p);
 	bool startTextInput(core::Point anchor);
 	void finishTextInput(bool commit);
+	// M4 窗口点选：无选区空闲态下更新鼠标下的候选窗口，返回高亮状态是否变化。
+	bool updateHoverWindow(core::Point p);
 
 	HWND hwnd_ = nullptr;
 	ID2D1Factory* factory_ = nullptr;
@@ -124,6 +126,12 @@ private:
 	HFONT editFont_ = nullptr;
 	core::Point textAnchor_{};
 	core::Color textColor_ = core::kPaletteWhite;
+	// M4 窗口点选：空闲态鼠标下候选窗口（已裁到屏幕内），以及按下空白时记下的候选快照。
+	// 松开时若没拖出 ≥3×3 的选区（视为点击），就用按下时的候选窗口作为选区。
+	bool hasHoverWindow_ = false;
+	core::Rect hoverWindow_{};
+	bool hasPressWindow_ = false;
+	core::Rect pressWindow_{};
 };
 
 }  // namespace shotmark::platform::win32

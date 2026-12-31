@@ -11,6 +11,7 @@
 #include <cwchar>
 
 #include "shotmark/platform/win32/annotationRenderer.hpp"
+#include "shotmark/platform/win32/windowPicker.hpp"
 
 namespace shotmark::platform::win32 {
 namespace {
@@ -564,6 +565,10 @@ void Overlay::resetInteraction()
 	drawStart_ = {};
 	preview_ = {};
 	hasPreview_ = false;
+	hasHoverWindow_ = false;
+	hoverWindow_ = {};
+	hasPressWindow_ = false;
+	pressWindow_ = {};
 }
 
 void Overlay::updateSelection(core::Point p)
@@ -798,6 +803,22 @@ ToolbarAction Overlay::onMouseDown(core::Point p)
 		}
 		// 点空白：丢弃旧选区（连同旧标注/工具状态），以该点为起点重新框选。
 	}
+	// M4 窗口点选：自动生成选区只在无选区空闲态触发——记下按下点所在的候选窗口；
+	// 松开时若没拖出 ≥3×3 的选区（视为点击），就把它当作选区。拖动超过 3×3 仍是自由框选。
+	// 已有选区时点外部空白（含另一个窗口）是丢弃旧选区重新框选：不记候选、不自动选窗口。
+	hasHoverWindow_ = false;
+	hoverWindow_ = {};
+	hasPressWindow_ = false;
+	pressWindow_ = {};
+	if (!hasSelection_) {
+		if (const std::optional<core::Rect> candidate = windowRectAt(p)) {
+			const core::Rect clamped = core::clampRect(*candidate, capture_.width(), capture_.height());
+			if (core::isValidSelection(clamped)) {
+				pressWindow_ = clamped;
+				hasPressWindow_ = true;
+			}
+		}
+	}
 	mode_ = DragMode::Selecting;
 	dragStart_ = p;
 	hasSelection_ = false;
@@ -822,12 +843,31 @@ bool Overlay::onMouseMove(core::Point p)
 		updateSelection(p);
 		return true;
 	}
+	const bool hoverChanged = updateHoverWindow(p);
 	const ToolbarAction hovered = toolbarButtonAt(p);
 	if (hovered != hovered_) {
 		hovered_ = hovered;
 		return true;
 	}
-	return false;
+	return hoverChanged;
+}
+
+bool Overlay::updateHoverWindow(core::Point p)
+{
+	const bool hadHover = hasHoverWindow_;
+	const core::Rect previous = hoverWindow_;
+	hasHoverWindow_ = false;
+	hoverWindow_ = {};
+	if (!hasSelection_) {
+		if (const std::optional<core::Rect> candidate = windowRectAt(p)) {
+			const core::Rect clamped = core::clampRect(*candidate, capture_.width(), capture_.height());
+			if (core::isValidSelection(clamped)) {
+				hoverWindow_ = clamped;
+				hasHoverWindow_ = true;
+			}
+		}
+	}
+	return hadHover != hasHoverWindow_ || !(hoverWindow_ == previous);
 }
 
 void Overlay::onMouseUp(core::Point p)
@@ -844,12 +884,19 @@ void Overlay::onMouseUp(core::Point p)
 	}
 	updateSelection(p);
 	if (mode_ == DragMode::Selecting && !core::isValidSelection(selection_)) {
-		// 松开时仍小于 3×3：视为点击，不留下选区。
-		hasSelection_ = false;
-		selection_ = {};
+		// 松开时仍小于 3×3：视为点击。M4 起有候选窗口就选中它；没有候选（桌面/任务栏）则不留下选区。
+		if (hasPressWindow_) {
+			selection_ = pressWindow_;
+			hasSelection_ = true;
+		} else {
+			hasSelection_ = false;
+			selection_ = {};
+		}
 	} else {
 		hasSelection_ = true;
 	}
+	hasPressWindow_ = false;
+	pressWindow_ = {};
 	mode_ = DragMode::None;
 	handle_ = core::HitTarget::None;
 	hovered_ = ToolbarAction::None;
@@ -1272,6 +1319,21 @@ void Overlay::paint()
 	}
 
 	const bool showSelection = hasSelection_ && core::isValidSelection(selection_);
+	// M4 窗口点选：无选区空闲态悬停候选窗口——窗口内恢复原亮度 + 1px 亮蓝边框，
+	// 不显示手柄、尺寸提示和工具条（单击选中后才走正常选区状态）。
+	const bool showHover = !showSelection && mode_ == DragMode::None && hasHoverWindow_ &&
+		core::isValidSelection(hoverWindow_);
+	if (showHover) {
+		const D2D1_RECT_F hover = toRectF(hoverWindow_);
+		renderTarget_->PushAxisAlignedClip(hover, D2D1_ANTIALIAS_MODE_ALIASED);
+		renderTarget_->DrawBitmap(bitmap_, full, 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+		renderTarget_->PopAxisAlignedClip();
+		ID2D1SolidColorBrush* borderBrush = nullptr;
+		if (SUCCEEDED(renderTarget_->CreateSolidColorBrush(kBorderColor, &borderBrush))) {
+			renderTarget_->DrawRectangle(hover, borderBrush, kBorderWidth);
+			borderBrush->Release();
+		}
+	}
 	if (showSelection) {
 		const D2D1_RECT_F sel = D2D1::RectF(
 			static_cast<float>(selection_.left), static_cast<float>(selection_.top),

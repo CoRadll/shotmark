@@ -38,7 +38,8 @@ add_executable(shotmark
 	src/platform/win32/saveDialog.cpp
 	src/platform/win32/screenCapture.cpp
 	src/platform/win32/singleInstance.cpp
-	src/platform/win32/window.cpp)
+	src/platform/win32/window.cpp
+	src/platform/win32/windowPicker.cpp)
 
 target_link_libraries(shotmark PRIVATE
 	shotmark_core
@@ -48,7 +49,8 @@ target_link_libraries(shotmark PRIVATE
 	d2d1             # V2: Direct2D 覆盖层绘制
 	dwrite           # V3: 选区尺寸提示文字
 	windowscodecs    # V4: WIC 编码 PNG
-	d3d11 dxgi)      # V2: DXGI Desktop Duplication 抓屏（GDI 作回退）
+	d3d11 dxgi       # V2: DXGI Desktop Duplication 抓屏（GDI 作回退）
+	dwmapi)          # M4: 窗口点选（DWM 扩展帧边界 / cloaked 过滤）
 
 if (WIN32)
 	# UNICODE/_UNICODE：宽字符 Win32 API；NOMINMAX：避免 windows.h 的 min/max 宏；
