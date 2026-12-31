@@ -10,6 +10,12 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # 只加到自己写的 target 上，不污染 vendor 进来的第三方源码。
 set(SHOTMARK_WARN_FLAGS /Zc:__cplusplus /permissive- /W4 /utf-8)
 
+# 发布包只带 exe（DECISIONS B3）：MSVC 运行时静态链接（Release /MT、Debug /MTd），
+# 这样 zip 里不需要再带 vcruntime / msvcp 等可再分发 DLL。
+if (MSVC)
+	set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 # ---------- core 静态库 ----------
 add_library(shotmark_core STATIC
 	src/core/annotation.cpp

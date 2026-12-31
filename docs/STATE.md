@@ -82,6 +82,10 @@ V3、V4 均通过，**M2 完成**（基本可使用）。
 
 V7 通过，**M4 完成**（范围仅限点选窗口自动生成选区；多屏不做，打包发布未纳入）。预留的「选中窗口前置」经讨论未采纳（覆盖层冻结画面下看不到效果，且激活会抢焦点）。
 
+### 打包发布
+
+- **发布 v0.1.0** ✅（2027-01-01）：用户定发布形态 = zip 装 exe + 必要文档（DECISIONS B3）。新增 `release` 预设、MSVC 静态运行时（CMakeLists）、`package.bat`（Release 构建 + 跑测试 + 暂存 exe/README + 压缩）；README 重写为使用说明 + 构建/打包说明。产物 `dist/shotmark-v0.1.0-win64.zip`（125,664 字节，包内 `shotmark\shotmark.exe` 237,568 字节 + `shotmark\README.md`）；`dumpbin /dependents` 确认 exe 只依赖系统 DLL（USER32/GDI32/SHELL32/ole32/ADVAPI32/d2d1/DWrite/d3d11/dxgi/dwmapi/KERNEL32，无 VCRUNTIME/msvcp）；Release 测试与 Debug `build.bat test` 均全绿（451 断言/45 用例）。待用户解压试用/分发。
+
 ## 模块状态
 
 | 模块 | 位置 | 状态 |
@@ -110,6 +114,7 @@ V7 通过，**M4 完成**（范围仅限点选窗口自动生成选区；多屏�
 | overlay（M3 第 3 步接线） | platform/win32 | 完成（V5 2026-12-31 用户真机验收通过）：12 按钮全部命中/悬停；撤销按钮（空列表置灰不响应）+ `Ctrl+Z`（`undoAnnotation`）；颜色按钮弹出 6 色调色板（红/黄/绿/蓝/白/黑，当前色蓝框，点色块选色收起，点条外先收再处理点击，上/下边界 clamp）；垃圾桶清空标注（空列表置灰不响应）；红叉返回 `ToolbarAction::Close` 由 app 隐藏退出；六工具按钮点击激活/再点取消（激活蓝底）；矩形/椭圆/箭头/画笔拖拽实时预览（`DragMode::Drawing` + `preview_`，预览不入列表），落定入 `AnnotationList`（矩形/椭圆 <3×3 丢弃、箭头长度 <3px 丢弃、画笔可单击成点），限制在选区内；工具激活时手柄/边框仍可调选区、点选区外空白取消工具激活（不重新框选）；空闲时保持原选区行为，点空白重新框选会清空旧标注/工具状态；选区整体移动时 `annotations_.translateAll`（按实际夹紧后位移）；文字/马赛克按钮可激活但画布拖拽留第 4 步；`paint()` 用 `annotations_ + preview_` 绘制 |
 | windowPicker | platform/win32 | 完成（V7 2027-01-01 验收通过）：`windowRectAt(screenPoint)` 按 Z 序 `EnumWindows` 找第一个「候选 + 视觉边界含该点」的顶层窗口，返回 `DWMWA_EXTENDED_FRAME_BOUNDS`（拿不到退回 `GetWindowRect`，要求正尺寸）；过滤本进程窗口、不可见、最小化、`DWMWA_CLOAKED != 0`、`WS_EX_TOOLWINDOW`、桌面/任务栏类名（`Progman`/`WorkerW`/`Shell_TrayWnd`/`Shell_SecondaryTrayWnd`）；返回原始屏幕矩形，裁剪与有效性校验由调用方做 |
 | overlay（M4 增量） | platform/win32 | 完成（V7 2027-01-01 验收通过）：无选区空闲态 `onMouseMove` 调 `updateHoverWindow(p)`（候选 `clampRect` 到屏幕 + `isValidSelection`，变化才重绘）；`paint()` 悬停高亮 = 候选矩形内重画冻结原图恢复亮度 + `kBorderColor` 1px 边框，不画手柄/尺寸提示/工具条；`onMouseDown` 进入 `Selecting` 时清悬停态，**仅当进入时无选区**才记下按下点候选窗口（`hasPressWindow_`/`pressWindow_`），已有选区时点外部空白不记候选；`onMouseUp` 沿用现有 `<3×3` 视为点击——有按下时候选就把候选作为 `selection_` 置 `hasSelection_=true`（走正常选区流程），无候选照旧丢弃；拖出 ≥3×3 仍是自由框选；光标不变（十字）；`resetInteraction` 清候选状态 |
+| release 打包 | 根目录/CMake | 完成（2027-01-01）：`CMakePresets.json` 加 `release` 预设；`CMakeLists.txt` 设 `CMAKE_MSVC_RUNTIME_LIBRARY` 静态（Release /MT、Debug /MTd）；`package.bat` 一键 Release 构建+测试+暂存+zip（版本号 0.1.0 写在脚本顶部）；产物 `dist/shotmark-v0.1.0-win64.zip`（`shotmark\shotmark.exe` + `shotmark\README.md`）；已核对 exe 仅依赖系统 DLL；`dist/` 已加入 `.gitignore` |
 | overlay（M3 第 4 步文字+马赛克） | platform/win32 | 完成（V6 2026-12-31 用户真机验收通过）：文字：工具激活后选区内点击 → `startTextInput` 创建无边框内嵌多行 EDIT 子窗口（微软雅黑 20px、`ES_WANTRETURN`/`ES_AUTOHSCROLL`，支持中文 IME）；透明背景：进入输入时把冻结原图对应区域复制成独立的 32 位 DIB，子类 `WM_ERASEBKGND` 跳过、`WM_PAINT` 用 `BitBlt` 以 (0,0) 起原位贴回背景，父窗口 `WM_CTLCOLOREDIT` 返回 `HOLLOW_BRUSH` + `TRANSPARENT`、文字用当前标注色（`handleCtlColorEdit`），输入框限制在选区内；`cancelActiveTool()`：工具激活时 ESC 取消激活（同时取消进行中的绘制/丢弃未提交文字，不退出截图），无激活工具时 ESC 仍退出，红叉始终退出；文字输入中点击空白提交并消费点击、点击工具条提交后继续执行该按钮；`finishTextInput` 用 `GetWindowTextW` + `normalizeNewlines`，非空即入列表（`anchor`=点击点、`color`=进入时当前色），空文本不入列表；清空/取消时销毁不提交（`clear()` 先销毁子窗口再释放抓屏像素）。马赛克：`ToolbarAction::Mosaic` 归入绘图工具，选区内拖拽走 `DragMode::Drawing` 的预览（`drawAnnotations` 已有马赛克分支），松开 ≥3×3 落定入列表。文字/马赛克支持撤销/清空/选区移动同步与输出合成；工具条 `颜色、撤销、录像（占位置灰不响应）` 已按 V6 后需求更新（宽 427，4 组 13 按钮） |
 
 ## 下一步
@@ -124,7 +129,8 @@ V7 通过，**M4 完成**（范围仅限点选窗口自动生成选区；多屏�
 - **M3 第 3 步完成（V5 2026-12-31 验收通过）**：工具条全部按钮已接线（复制/保存照旧走 app；撤销/清空/红叉/调色板/工具切换/四种图形拖拽预览与落定/选区移动同步/`Ctrl+Z`；无标注时撤销、垃圾桶均置灰不响应；工具激活时点选区外空白取消激活不重新框选）；文字、马赛克按钮可激活但画布拖拽留第 4 步。`build.bat test` 全绿（45 用例 451 断言）。**下一步第 4 步**：文字输入（点击进入、中文 IME、Enter 换行、点空白完成、完成后入列表）+ 马赛克拖拽（选区内拖拽实时像素化预览、松开落定）+ 撤销/复制/保存对文字与马赛克的联动，然后 V6 真机验收。
 - **M3 第 4 步完成（V6 2026-12-31 验收通过）**：文字输入（内嵌透明 EDIT 子窗口、中文 IME、Enter 换行、点空白/工具条点击提交、空文本不入列表）+ 马赛克拖拽实时预览与落定 + 透明输入框（BitBlt 冻结原图 DIB 背景）+ ESC 工具激活时取消激活 + 工具条录像置灰占位，全部真机验收通过；`build.bat test` 全绿（45 用例 451 断言）。
 - **M3 已收尾**：用户已提交 `81ebfd6 feat: 完成 M3 标注功能`；`DECISIONS.md` 的 A8（不重构 overlay）在工作区未提交（随 M4 代码一起提交即可），并在 A8 补记了 U12 使「M4 不改 overlay」前提作废。
-- **M4 完成（只做窗口点选）**（2027-01-01）：用户定 M4 只做点选窗口自动生成选区，多屏不做、发布不在本轮范围；**V7 2027-01-01 用户真机验收通过**。实现：`windowPicker`（Z 序枚举/过滤/DWM 视觉边界）+ overlay 悬停高亮与 3×3 点击判定选窗口（见 U12）。`build.bat test` 全绿（45 用例 451 断言，clean 全量重编）。构建过程中结束过占着 exe 的旧实例（PID 16044、13700）。下一步待定。
+- **M4 完成（只做窗口点选）**（2027-01-01）：用户定 M4 只做点选窗口自动生成选区，多屏不做、发布不在本轮范围；**V7 2027-01-01 用户真机验收通过**。实现：`windowPicker`（Z 序枚举/过滤/DWM 视觉边界）+ overlay 悬停高亮与 3×3 点击判定选窗口（见 U12）。`build.bat test` 全绿（45 用例 451 断言，clean 全量重编）。构建过程中结束过占着 exe 的旧实例（PID 16044、13700）。
+- **发布 v0.1.0 打包完成**（2027-01-01）：按 B3 用 zip 装 exe + `README.md`；`package.bat` 生成 `dist/shotmark-v0.1.0-win64.zip`；Release 与 Debug 测试均全绿（451 断言/45 用例）；静态运行时已核对无 VC DLL 依赖；打包前结束了占着 exe 的旧实例（PID 3020）。下一步：用户解压到真实环境试用/分发；以后可选给 tag 加 CI 发布流程、多屏、HDR 等。
 
 ## 工作约定
 
@@ -136,7 +142,7 @@ V7 通过，**M4 完成**（范围仅限点选窗口自动生成选区；多屏�
 
 （之前的范围/捕获/绘制/输出/交互/DPI 问题均已拍板，见 `DECISIONS.md`；以下是还没定的）
 
-- **发布形态**：未定。2027-01-01 定 M4 只做点选窗口、多屏不做，打包发布不在本轮范围，留待以后。
+（暂无。发布形态已按 B3 定为 zip 绿色包：Release + 静态 CRT，仅 `shotmark.exe` 与 `README.md`；多屏不做。）
 
 ## 已知限制（M1 验收时确认）
 
@@ -150,6 +156,7 @@ V7 通过，**M4 完成**（范围仅限点选窗口自动生成选区；多屏�
 - **每次热键重建 D3D11 设备 + `DuplicateOutput`**，耗时未精细测；目前只在用户的 GTX 1650 Ti / 1920×1080 / Win11 上验收
 - **极小选区的拖动**：3×3 选区小于手柄命中带（容差 6px 向两侧延伸），整个选区都会被判为边/角，内部拖动实际命中手柄；属于极端选区，正常尺寸不受影响
 - **选区视觉为默认值**：边框颜色/线宽、手柄大小、尺寸提示字号与位置、遮罩浓度集中在 `overlay.cpp` 顶部常量，等实际使用后按手感微调
+- **发布包未签名**：首次运行可能触发 Windows SmartScreen 提示
 
 ## 踩过的坑
 
