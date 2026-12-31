@@ -84,7 +84,7 @@ V7 通过，**M4 完成**（范围仅限点选窗口自动生成选区；多屏�
 
 ### 打包发布
 
-- **发布 v0.1.0** ✅（2027-01-01）：用户定发布形态 = zip 装 exe + 必要文档（DECISIONS B3）。新增 `release` 预设、MSVC 静态运行时（CMakeLists）、`package.bat`（Release 构建 + 跑测试 + 暂存 exe/README + 压缩）；README 重写为使用说明 + 构建/打包说明。产物 `dist/shotmark-v0.1.0-win64.zip`（125,664 字节，包内 `shotmark\shotmark.exe` 237,568 字节 + `shotmark\README.md`）；`dumpbin /dependents` 确认 exe 只依赖系统 DLL（USER32/GDI32/SHELL32/ole32/ADVAPI32/d2d1/DWrite/d3d11/dxgi/dwmapi/KERNEL32，无 VCRUNTIME/msvcp）；Release 测试与 Debug `build.bat test` 均全绿（451 断言/45 用例）。待用户解压试用/分发。
+- **发布 v0.1.0** ✅（2027-01-01）：用户定发布形态 = zip 装 exe + 必要文档（DECISIONS B3）。新增 `release` 预设、MSVC 静态运行时（CMakeLists）、`package.bat`（Release 构建 + 跑测试 + 暂存 exe/README + 压缩）；README 精简为使用说明 + 构建/打包说明（去掉指向 STATE/DECISIONS 的链接）。产物 `dist/shotmark-v0.1.0-win64.zip`（125,664 字节，包内 `shotmark\shotmark.exe` 237,568 字节 + `shotmark\README.md`）；`dumpbin /dependents` 确认 exe 只依赖系统 DLL（USER32/GDI32/SHELL32/ole32/ADVAPI32/d2d1/DWrite/d3d11/dxgi/dwmapi/KERNEL32，无 VCRUNTIME/msvcp）；Release 测试与 Debug `build.bat test` 均全绿（451 断言/45 用例）。
 
 ## 模块状态
 
@@ -130,7 +130,7 @@ V7 通过，**M4 完成**（范围仅限点选窗口自动生成选区；多屏�
 - **M3 第 4 步完成（V6 2026-12-31 验收通过）**：文字输入（内嵌透明 EDIT 子窗口、中文 IME、Enter 换行、点空白/工具条点击提交、空文本不入列表）+ 马赛克拖拽实时预览与落定 + 透明输入框（BitBlt 冻结原图 DIB 背景）+ ESC 工具激活时取消激活 + 工具条录像置灰占位，全部真机验收通过；`build.bat test` 全绿（45 用例 451 断言）。
 - **M3 已收尾**：用户已提交 `81ebfd6 feat: 完成 M3 标注功能`；`DECISIONS.md` 的 A8（不重构 overlay）在工作区未提交（随 M4 代码一起提交即可），并在 A8 补记了 U12 使「M4 不改 overlay」前提作废。
 - **M4 完成（只做窗口点选）**（2027-01-01）：用户定 M4 只做点选窗口自动生成选区，多屏不做、发布不在本轮范围；**V7 2027-01-01 用户真机验收通过**。实现：`windowPicker`（Z 序枚举/过滤/DWM 视觉边界）+ overlay 悬停高亮与 3×3 点击判定选窗口（见 U12）。`build.bat test` 全绿（45 用例 451 断言，clean 全量重编）。构建过程中结束过占着 exe 的旧实例（PID 16044、13700）。
-- **发布 v0.1.0 打包完成**（2027-01-01）：按 B3 用 zip 装 exe + `README.md`；`package.bat` 生成 `dist/shotmark-v0.1.0-win64.zip`；Release 与 Debug 测试均全绿（451 断言/45 用例）；静态运行时已核对无 VC DLL 依赖；打包前结束了占着 exe 的旧实例（PID 3020）。下一步：用户解压到真实环境试用/分发；以后可选给 tag 加 CI 发布流程、多屏、HDR 等。
+- **发布 v0.1.0 打包完成**（2027-01-01）：按 B3 用 zip 装 exe + `README.md`；`package.bat` 生成 `dist/shotmark-v0.1.0-win64.zip`；Release 与 Debug 测试均全绿（451 断言/45 用例）；静态运行时已核对无 VC DLL 依赖；打包前结束了占着 exe 的旧实例（PID 3020）。v0.1.0 已发布，当前没有进行中的步骤；后续可选：给 tag 加 CI 发布流程、多屏、HDR 等。
 
 ## 工作约定
 

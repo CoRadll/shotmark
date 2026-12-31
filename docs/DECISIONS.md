@@ -22,7 +22,7 @@ C++20、MSVC（VS 2022）、CMake + Ninja、三段结构（`shotmark_core` 静�
 
 ### B3. 发布形态：zip 绿色包，Release + 静态 CRT，只含 exe 与 README
 
-2027-01-01 用户定发布就用 zip 装 exe 和必要文档。落地：`CMakePresets.json` 增加 `release` 预设；`CMakeLists.txt` 设 `CMAKE_MSVC_RUNTIME_LIBRARY` 为 `MultiThreaded$<$<CONFIG:Debug>:Debug>`（Release /MT、Debug /MTd）；新增 `package.bat` 一键 Release 构建 → 跑 Release 测试 → 把 `shotmark.exe` 与 `README.md` 暂存到 `build\release\package\shotmark\` → `Compress-Archive` 到 `dist\shotmark-v<版本>-win64.zip`（当前版本 `0.1.0`，写在脚本顶部）；`README.md` 改为面向使用者的说明（安装、操作、配置、已知限制、构建与打包）；`dist/` 加入 `.gitignore`。包内不含 PDB、测试程序、构建脚本、VC 运行时 DLL。
+2027-01-01 用户定发布就用 zip 装 exe 和必要文档。落地：`CMakePresets.json` 增加 `release` 预设；`CMakeLists.txt` 设 `CMAKE_MSVC_RUNTIME_LIBRARY` 为 `MultiThreaded$<$<CONFIG:Debug>:Debug>`（Release /MT、Debug /MTd）；新增 `package.bat` 一键 Release 构建 → 跑 Release 测试 → 把 `shotmark.exe` 与 `README.md` 暂存到 `build\release\package\shotmark\` → `Compress-Archive` 到 `dist\shotmark-v<版本>-win64.zip`（当前版本 `0.1.0`，写在脚本顶部）；`README.md` 改为面向使用者的说明（安装、操作、配置、已知限制、构建与打包）；`dist/` 加入 `.gitignore`。包内不含 PDB、测试程序、构建脚本、VC 运行时 DLL。v0.1.0 已于 2027-01-01 打包发布：`dist/shotmark-v0.1.0-win64.zip`。
 
 理由：个人工具绿色免安装、解压即用；静态运行时让 zip 只需 exe，不需要装 VC 可再分发组件；显式版本号便于区分发布。代价：exe 比动态运行时略大（约 232 KB）；没有安装器、卸载器、自动更新；未做代码签名，首次运行可能被 SmartScreen 提示；移动 exe 后自启注册表路径依赖程序下次启动自行校正（R5）。
 
